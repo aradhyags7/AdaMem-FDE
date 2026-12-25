@@ -1,0 +1,136 @@
+{
+  "dim_scaling": [
+    {
+      "d": 2,
+      "N": 1000,
+      "gl4_k32_ms": 0.23299999998016574,
+      "hybrid_l2_k": 33,
+      "hybrid_l2_ms": 0.6577999999990425,
+      "multirate_l2_ms": 0.10180000003856549,
+      "multirate_k_fast": 7,
+      "multirate_k_slow": 26,
+      "multirate_speedup_vs_hybrid_l2": 6.461689584969001,
+      "multirate_max_diff": 2.2933409635217394e-07,
+      "working_mem_kb": 0.875,
+      "traj_mem_kb": 15.640625
+    },
+    {
+      "d": 8,
+      "N": 1000,
+      "gl4_k32_ms": 0.6266000000323402,
+      "hybrid_l2_k": 33,
+      "hybrid_l2_ms": 0.6919999998444837,
+      "multirate_l2_ms": 0.45130000012250093,
+      "multirate_k_fast": 7,
+      "multirate_k_slow": 26,
+      "multirate_speedup_vs_hybrid_l2": 1.5333481047122692,
+      "multirate_max_diff": 1.3919282063623584e-06,
+      "working_mem_kb": 3.5,
+      "traj_mem_kb": 62.5625
+    },
+    {
+      "d": 16,
+      "N": 1000,
+      "gl4_k32_ms": 1.1669999998957792,
+      "hybrid_l2_k": 33,
+      "hybrid_l2_ms": 1.3808999999582738,
+      "multirate_l2_ms": 0.7497999999941385,
+      "multirate_k_fast": 7,
+      "multirate_k_slow": 26,
+      "multirate_speedup_vs_hybrid_l2": 1.8416911175901158,
+      "multirate_max_diff": 1.4983613437768994e-06,
+      "working_mem_kb": 7.0,
+      "traj_mem_kb": 125.125
+    },
+    {
+      "d": 32,
+      "N": 1000,
+      "gl4_k32_ms": 2.226199999995515,
+      "hybrid_l2_k": 33,
+      "hybrid_l2_ms": 2.3412000000462285,
+      "multirate_l2_ms": 1.5411999997922976,
+      "multirate_k_fast": 7,
+      "multirate_k_slow": 26,
+      "multirate_speedup_vs_hybrid_l2": 1.5190760448752558,
+      "multirate_max_diff": 1.4572120474176664e-06,
+      "working_mem_kb": 14.0,
+      "traj_mem_kb": 250.25
+    },
+    {
+      "d": 64,
+      "N": 1000,
+      "gl4_k32_ms": 4.478099999914775,
+      "hybrid_l2_k": 33,
+      "hybrid_l2_ms": 4.35139999990497,
+      "multirate_l2_ms": 3.0449000000771775,
+      "multirate_k_fast": 7,
+      "multirate_k_slow": 26,
+      "multirate_speedup_vs_hybrid_l2": 1.4290781305772529,
+      "multirate_max_diff": 1.510987660158225e-06,
+      "working_mem_kb": 28.0,
+      "traj_mem_kb": 500.5
+    },
+    {
+      "d": 128,
+      "N": 1000,
+      "gl4_k32_ms": 9.412800000063726,
+      "hybrid_l2_k": 33,
+      "hybrid_l2_ms": 10.175699999990684,
+      "multirate_l2_ms": 6.443999999873995,
+      "multirate_k_fast": 7,
+      "multirate_k_slow": 26,
+      "multirate_speedup_vs_hybrid_l2": 1.5790968342938638,
+      "multirate_max_diff": 1.5018503549124596e-06,
+      "working_mem_kb": 56.0,
+      "traj_mem_kb": 1001.0
+    },
+    {
+      "d": 256,
+      "N": 1000,
+      "gl4_k32_ms": 21.9716999999946,
+      "hybrid_l2_k": 33,
+      "hybrid_l2_ms": 33.24499999985164,
+      "multirate_l2_ms": 17.963700000109384,
+      "multirate_k_fast": 7,
+      "multirate_k_slow": 26,
+      "multirate_speedup_vs_hybrid_l2": 1.850676642320302,
+      "multirate_max_diff": 1.5125977216312592e-06,
+      "working_mem_kb": 112.0,
+      "traj_mem_kb": 2002.0
+    }
+  ],
+  "scaling_exp_hybrid_l2": 0.8198495031865671,
+  "scaling_exp_multirate_l2": 1.032296939480062,
+  "heterogeneous_shared_pole_audit": [
+    {
+      "beta_i": 0.55,
+      "shared_pole_k": 17,
+      "shared_pole_max_rel_err": 0.004196509315287905,
+      "independent_max_rel_err": 0.002617947398401304
+    },
+    {
+      "beta_i": 0.65,
+      "shared_pole_k": 17,
+      "shared_pole_max_rel_err": 0.002549297504540691,
+      "independent_max_rel_err": 0.0018103009998295355
+    },
+    {
+      "beta_i": 0.725,
+      "shared_pole_k": 17,
+      "shared_pole_max_rel_err": 0.0016247786583292242,
+      "independent_max_rel_err": 0.0013704355780578543
+    },
+    {
+      "beta_i": 0.8,
+      "shared_pole_k": 17,
+      "shared_pole_max_rel_err": 0.0009415320756814547,
+      "independent_max_rel_err": 0.001062218930636426
+    },
+    {
+      "beta_i": 0.9,
+      "shared_pole_k": 17,
+      "shared_pole_max_rel_err": 0.0003389827956385891,
+      "independent_max_rel_err": 0.0006795263605810252
+    }
+  ]
+}

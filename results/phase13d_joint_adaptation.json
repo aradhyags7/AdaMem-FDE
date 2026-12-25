@@ -1,0 +1,70 @@
+{
+  "beta": 0.75,
+  "T": 5.0,
+  "ablation": [
+    {
+      "config": "1_fixed_time_fixed_mem",
+      "steps": 1000,
+      "rejected": 0,
+      "rhs_evals": 2000,
+      "K": 17,
+      "mode_updates": 33728,
+      "rel_err": 0.0011227199530670937,
+      "runtime_ms": 0.42369999982838635
+    },
+    {
+      "config": "2_adapt_time_fixed_mem",
+      "steps": 148,
+      "rejected": 16,
+      "rhs_evals": 984,
+      "K": 17,
+      "mode_updates": 16728,
+      "rel_err": 0.0028675035835823677,
+      "runtime_ms": 127.4767999998403,
+      "rollback_ok": true
+    },
+    {
+      "config": "3_fixed_time_adapt_mem",
+      "steps": 1000,
+      "rejected": 0,
+      "rhs_evals": 2000,
+      "K": 29.97002997002997,
+      "mode_updates": 59976,
+      "rel_err": 0.011285818598730903,
+      "runtime_ms": 5.044499999939944
+    },
+    {
+      "config": "4_fixed_time_multirate",
+      "steps": 1000,
+      "rejected": 0,
+      "rhs_evals": 2000,
+      "K": 17,
+      "mode_updates": 9548,
+      "rel_err": 0.0011196862111921937,
+      "runtime_ms": 0.4490000001169392
+    },
+    {
+      "config": "5_adapt_time_multirate",
+      "steps": 148,
+      "rejected": 16,
+      "rhs_evals": 984,
+      "K": 17,
+      "mode_updates": 4920,
+      "rel_err": 0.0028675035835823677,
+      "runtime_ms": 150.56499999991502,
+      "rollback_ok": true
+    },
+    {
+      "config": "6_joint_adaptive",
+      "steps": 148,
+      "rejected": 16,
+      "rhs_evals": 984,
+      "K": 17,
+      "mode_updates": 4920,
+      "rel_err": 0.0018694599693057123,
+      "runtime_ms": 74.88570000009531,
+      "rollback_ok": true
+    }
+  ],
+  "note": "Configs 1, 3, 4 executed in native Rust; Configs 2, 5, 6 executed in Python prototype to verify transactional step-doubling rollback."
+}
