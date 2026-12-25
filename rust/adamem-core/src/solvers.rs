@@ -257,6 +257,10 @@ pub struct AdaptiveSOEFDESolver {
     pub delta_k: usize,
     pub prune_ratio: f64,
     pub patience: usize,
+    pub estimator_mode: String,
+    pub grace_steps: usize,
+    pub expand_cooldown: usize,
+    pub prune_cooldown: usize,
 }
 
 impl AdaptiveSOEFDESolver {
@@ -280,7 +284,25 @@ impl AdaptiveSOEFDESolver {
             delta_k,
             prune_ratio,
             patience,
+            estimator_mode: "projected".to_string(),
+            grace_steps: 3,
+            expand_cooldown: 6,
+            prune_cooldown: 8,
         }
+    }
+
+    pub fn with_estimator(
+        mut self,
+        estimator_mode: &str,
+        grace_steps: usize,
+        expand_cooldown: usize,
+        prune_cooldown: usize,
+    ) -> Self {
+        self.estimator_mode = estimator_mode.to_string();
+        self.grace_steps = grace_steps;
+        self.expand_cooldown = expand_cooldown;
+        self.prune_cooldown = prune_cooldown;
+        self
     }
 
     pub fn solve<F: VectorField>(
@@ -317,7 +339,14 @@ impl AdaptiveSOEFDESolver {
             self.prune_ratio,
             self.patience,
             4,
+        )
+        .with_estimator(
+            &self.estimator_mode,
+            self.grace_steps,
+            self.expand_cooldown,
+            self.prune_cooldown,
         );
+        controller.init_shadow(d);
 
         let mut z = vec![0.0; (n_steps + 1) * d];
         z[..d].copy_from_slice(z0);
@@ -391,6 +420,7 @@ impl AdaptiveSOEFDESolver {
                 }
                 z_next[i] = z0[i] + gamma_factor * sum_w;
             }
+            controller.update_shadow_step(&f_curr, &f_pred, dt_n);
         }
 
         controller.active_modes_history.push(controller.current_k);

@@ -47,6 +47,10 @@ class MemoryErrorController:
         gl_order: int = 4,
         device: str = "cpu",
         dtype: torch.dtype = torch.float64,
+        estimator_mode: str = "projected",
+        grace_steps: int = 3,
+        expand_cooldown: int = 6,
+        prune_cooldown: int = 8,
     ):
         """
         Args:
@@ -72,9 +76,16 @@ class MemoryErrorController:
         self.K_max = K_max
         self.delta_K = delta_K
         self.prune_tol = prune_ratio * tol
+        if estimator_mode not in ("projected", "independent"):
+            raise ValueError(f"estimator_mode must be 'projected' or 'independent', got {estimator_mode}")
         self.patience = patience
         self.device = device
         self.dtype = dtype
+        self.estimator_mode = estimator_mode
+        self.grace_steps = grace_steps
+        self.expand_cooldown = expand_cooldown
+        self.prune_cooldown = prune_cooldown
+        self.shadow_state: Optional[torch.Tensor] = None
 
         self.generator = DyadicSOEGenerator(gl_order=gl_order)
 
@@ -85,9 +96,10 @@ class MemoryErrorController:
         self.lambdas_t, self.weights_t = self.current_soe.to_torch(dtype=dtype, device=device)
 
         # Higher-order shadow representation for embedded error estimation
-        self.shadow_delta = max(4, delta_K)
+        self.shadow_delta = max(8, delta_K) if estimator_mode == "independent" else max(4, delta_K)
+        sh_tol = tol if estimator_mode == "independent" else tol * 0.1
         self.shadow_soe = self.generator.generate(
-            beta=beta, delta_t=delta_t, T=T, tol=tol * 0.1, num_modes=self.current_K + self.shadow_delta
+            beta=beta, delta_t=delta_t, T=T, tol=sh_tol, num_modes=self.current_K + self.shadow_delta
         )
         self.shadow_lambdas, self.shadow_weights = self.shadow_soe.to_torch(dtype=dtype, device=device)
         self.R_to_shadow = compute_projection_matrix(
@@ -115,20 +127,51 @@ class MemoryErrorController:
         gamma_factor = 1.0 / sp.gamma(self.beta)
         return gamma_factor * torch.sum(m_state * self.weights_t, dim=-1)
 
+    def init_shadow(self, z_shape: Tuple[int, ...]):
+        """Initializes independent shadow auxiliary memory bank when estimator_mode == 'independent'."""
+        if self.estimator_mode == "independent":
+            k_sh = len(self.shadow_soe.lambdas)
+            self.shadow_state = torch.zeros(tuple(z_shape) + (k_sh,), dtype=self.dtype, device=self.device)
+
+    def update_shadow_step(self, f_curr: torch.Tensor, f_pred: torch.Tensor, dt_n: float):
+        """Advances independent shadow state using the same ETD-RK2 vector-field evaluations."""
+        if self.shadow_state is None:
+            return
+        with torch.no_grad():
+            lam_dt = self.shadow_lambdas * dt_n
+            E = torch.exp(-lam_dt)
+            small_mask = lam_dt < 1e-4
+            safe_ld = torch.where(small_mask, torch.ones_like(lam_dt), lam_dt)
+            phi_1 = torch.where(
+                small_mask,
+                1.0 - 0.5 * lam_dt + (1.0 / 6.0) * (lam_dt ** 2),
+                (1.0 - E) / safe_ld,
+            )
+            phi_2 = torch.where(
+                small_mask,
+                0.5 - (1.0 / 6.0) * lam_dt + (1.0 / 24.0) * (lam_dt ** 2),
+                (E - 1.0 + lam_dt) / (safe_ld ** 2),
+            )
+            fc = f_curr.unsqueeze(-1)
+            df = (f_pred - f_curr).unsqueeze(-1)
+            self.shadow_state = E * self.shadow_state + dt_n * (phi_1 * fc) + dt_n * (phi_2 * df)
+
     def estimate_error(
         self, m_state: torch.Tensor, z_curr: Optional[torch.Tensor] = None
     ) -> float:
         """
         Estimates local memory error using embedded shadow modes:
-            \widehat{\epsilon}_M(t) = \| M_K(t) - M_{shadow}(t) \| / (\| z(t) \| + 1.0)
+            \\widehat{\\epsilon}_M(t) = \\| M_K(t) - M_{shadow}(t) \\| / (\\| z(t) \\| + 1.0)
         """
         with torch.no_grad():
             m_curr = self.compute_memory_contribution(m_state)
 
-            # Project current m to shadow modes to estimate what shadow representation would yield
-            m_shadow_approx = apply_state_transition(m_state, self.R_to_shadow)
+            if self.estimator_mode == "independent" and self.shadow_state is not None:
+                m_shadow_buf = self.shadow_state
+            else:
+                m_shadow_buf = apply_state_transition(m_state, self.R_to_shadow)
             gamma_factor = 1.0 / sp.gamma(self.beta)
-            m_shadow = gamma_factor * torch.sum(m_shadow_approx * self.shadow_weights, dim=-1)
+            m_shadow = gamma_factor * torch.sum(m_shadow_buf * self.shadow_weights, dim=-1)
 
             diff = torch.norm(m_curr - m_shadow)
             denom = (torch.norm(z_curr) if z_curr is not None else torch.norm(m_curr)) + 1.0
@@ -161,14 +204,14 @@ class MemoryErrorController:
 
         if self._cooldown > 0:
             self._cooldown -= 1
-        elif step_idx >= 3:
+        elif step_idx >= self.grace_steps:
             if error_est > self.tol and self.current_K < self.K_max:
                 # Under-resolved: Expand memory modes
                 new_K = min(self.K_max, self.current_K + self.delta_K)
                 event = self._reconfigure(step_idx, t, new_K, error_est, event_type="expand")
                 m_state = apply_state_transition(m_state, event.R)
                 self._consecutive_low_error = 0
-                self._cooldown = 6
+                self._cooldown = self.expand_cooldown
 
             elif error_est < self.prune_tol and self.current_K > self.K_min:
                 self._consecutive_low_error += 1
@@ -178,7 +221,7 @@ class MemoryErrorController:
                     event = self._reconfigure(step_idx, t, new_K, error_est, event_type="prune")
                     m_state = apply_state_transition(m_state, event.R)
                     self._consecutive_low_error = 0
-                    self._cooldown = 8
+                    self._cooldown = self.prune_cooldown
             else:
                 self._consecutive_low_error = 0
 
@@ -220,12 +263,22 @@ class MemoryErrorController:
         self.lambdas_t, self.weights_t = new_soe.to_torch(dtype=self.dtype, device=self.device)
 
         # Update shadow modes
+        old_shadow_soe = self.shadow_soe
+        sh_tol = self.tol if self.estimator_mode == "independent" else self.tol * 0.1
         self.shadow_soe = self.generator.generate(
-            beta=self.beta, delta_t=self.delta_t, T=self.T, tol=self.tol * 0.1, num_modes=new_K + self.shadow_delta
+            beta=self.beta, delta_t=self.delta_t, T=self.T, tol=sh_tol, num_modes=new_K + self.shadow_delta
         )
         self.shadow_lambdas, self.shadow_weights = self.shadow_soe.to_torch(
             dtype=self.dtype, device=self.device
         )
+        if self.estimator_mode == "independent" and self.shadow_state is not None:
+            R_sh = compute_projection_matrix(
+                old_shadow_soe.lambdas,
+                self.shadow_soe.lambdas,
+                regularization=1e-10,
+                horizon=active_horizon,
+            ).to(dtype=self.dtype, device=self.device)
+            self.shadow_state = apply_state_transition(self.shadow_state, R_sh)
         self.R_to_shadow = compute_projection_matrix(
             new_soe.lambdas,
             self.shadow_soe.lambdas,

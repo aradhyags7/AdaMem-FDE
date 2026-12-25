@@ -47,6 +47,10 @@ class AdaptiveSOEFDESolver:
         delta_K: int = 4,
         prune_ratio: float = 0.05,
         patience: int = 3,
+        estimator_mode: str = "projected",
+        grace_steps: int = 3,
+        expand_cooldown: int = 6,
+        prune_cooldown: int = 8,
     ):
         r"""
         Args:
@@ -58,6 +62,10 @@ class AdaptiveSOEFDESolver:
             delta_K: Modes step size for expansion/pruning.
             prune_ratio: Relative prune threshold factor.
             patience: Step patience for pruning.
+            estimator_mode: 'projected' (legacy) or 'independent' (unbiased shadow state).
+            grace_steps: Startup grace steps before first adaptation.
+            expand_cooldown: Cooldown steps after expansion.
+            prune_cooldown: Cooldown steps after pruning.
         """
         self.beta = beta
         self.tol = tol
@@ -67,6 +75,10 @@ class AdaptiveSOEFDESolver:
         self.delta_K = delta_K
         self.prune_ratio = prune_ratio
         self.patience = patience
+        self.estimator_mode = estimator_mode
+        self.grace_steps = grace_steps
+        self.expand_cooldown = expand_cooldown
+        self.prune_cooldown = prune_cooldown
 
     @staticmethod
     def _compute_etd_operators(lambdas: torch.Tensor, dt: float):
@@ -138,6 +150,10 @@ class AdaptiveSOEFDESolver:
                     float(self.prune_ratio),
                     int(self.patience),
                     False,
+                    str(self.estimator_mode),
+                    int(self.grace_steps),
+                    int(self.expand_cooldown),
+                    int(self.prune_cooldown),
                 )
                 events = [
                     AdaptationEvent(
@@ -179,7 +195,12 @@ class AdaptiveSOEFDESolver:
             patience=self.patience,
             device=str(device),
             dtype=dtype,
+            estimator_mode=self.estimator_mode,
+            grace_steps=self.grace_steps,
+            expand_cooldown=self.expand_cooldown,
+            prune_cooldown=self.prune_cooldown,
         )
+        controller.init_shadow(z0.shape)
 
         # Allocate trajectory
         shape = (N + 1,) + z0.shape
@@ -225,6 +246,7 @@ class AdaptiveSOEFDESolver:
 
             # 4. State reconstruction at t_{n+1}
             z[n + 1] = z0 + gamma_factor * torch.sum(m * w, dim=-1)
+            controller.update_shadow_step(F_curr.squeeze(-1), F_pred.squeeze(-1), dt_n)
 
 
         # Log final mode and auxiliary state

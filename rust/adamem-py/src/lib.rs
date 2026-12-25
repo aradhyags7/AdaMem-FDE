@@ -248,7 +248,7 @@ fn get_optimal_grading_exponent(beta: f64) -> PyResult<f64> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (system_name, system_params, beta, z0, t_grid, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, store_m_history=false))]
+#[pyo3(signature = (system_name, system_params, beta, z0, t_grid, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, store_m_history=false, estimator_mode="projected", grace_steps=3, expand_cooldown=6, prune_cooldown=8))]
 #[allow(clippy::too_many_arguments)]
 fn solve_system_adaptive<'py>(
     py: Python<'py>,
@@ -265,6 +265,10 @@ fn solve_system_adaptive<'py>(
     prune_ratio: f64,
     patience: usize,
     store_m_history: bool,
+    estimator_mode: &str,
+    grace_steps: usize,
+    expand_cooldown: usize,
+    prune_cooldown: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
     let z0_sl = z0.as_slice()?;
@@ -279,7 +283,8 @@ fn solve_system_adaptive<'py>(
         delta_k,
         prune_ratio,
         patience,
-    );
+    )
+    .with_estimator(estimator_mode, grace_steps, expand_cooldown, prune_cooldown);
     let sol = solver.solve(&sys, z0_sl, t_sl, store_m_history);
 
     let d = sol.d;
@@ -424,7 +429,7 @@ struct PyMemoryController {
 #[pymethods]
 impl PyMemoryController {
     #[new]
-    #[pyo3(signature = (beta, delta_t, t_horizon, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, gl_order=4))]
+    #[pyo3(signature = (beta, delta_t, t_horizon, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, gl_order=4, estimator_mode="projected", grace_steps=3, expand_cooldown=6, prune_cooldown=8))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         beta: f64,
@@ -438,6 +443,10 @@ impl PyMemoryController {
         prune_ratio: f64,
         patience: usize,
         gl_order: usize,
+        estimator_mode: &str,
+        grace_steps: usize,
+        expand_cooldown: usize,
+        prune_cooldown: usize,
     ) -> Self {
         Self {
             inner: MemoryErrorController::new(
@@ -452,7 +461,8 @@ impl PyMemoryController {
                 prune_ratio,
                 patience,
                 gl_order,
-            ),
+            )
+            .with_estimator(estimator_mode, grace_steps, expand_cooldown, prune_cooldown),
         }
     }
 
