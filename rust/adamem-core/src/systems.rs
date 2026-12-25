@@ -164,3 +164,38 @@ impl VectorField for MultiscaleTransient {
         }
     }
 }
+
+/// Arbitrary-dimensional coupled nonlinear oscillator ring for Phase XII-K scaling tests.
+#[derive(Clone, Copy, Debug)]
+pub struct CoupledOscillatorRing {
+    pub damping: f64,
+    pub coupling: f64,
+    pub nonlin: f64,
+}
+
+impl Default for CoupledOscillatorRing {
+    fn default() -> Self {
+        Self {
+            damping: 0.6,
+            coupling: 0.25,
+            nonlin: 0.8,
+        }
+    }
+}
+
+impl VectorField for CoupledOscillatorRing {
+    #[inline]
+    fn eval(&self, state: &[f64], t: f64, out: &mut [f64]) {
+        let d = state.len();
+        let drive = 0.2 * (1.2 * t).cos();
+        for i in 0..d {
+            let left = state[if i == 0 { d - 1 } else { i - 1 }];
+            let right = state[if i + 1 == d { 0 } else { i + 1 }];
+            let xi = state[i];
+            out[i] = -self.damping * xi
+                + self.coupling * (left - 2.0 * xi + right)
+                - self.nonlin * xi.sin()
+                + drive * ((i as f64) * 0.5).cos();
+        }
+    }
+}

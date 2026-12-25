@@ -6,14 +6,19 @@ use adamem_core::projection::{
     apply_state_transition as rs_apply_state_transition,
     compute_projection_matrix_with_horizon as rs_compute_projection_matrix_with_horizon,
 };
+use adamem_core::hybrid_soe::{
+    solve_cost_aware_hybrid as rs_solve_cost_aware_hybrid,
+    solve_mclean_pure_soe as rs_solve_mclean_pure_soe,
+    HybridLocalDistantSolver,
+};
 use adamem_core::solvers::{
     compute_etd_operators_into, AdaptiveSOEFDESolver, FixedSOEFDESolver, FullHistoryFDESolver,
     IncommensurateSOEFDESolver,
 };
 use adamem_core::special::{digamma as rs_digamma, gamma as rs_gamma, mittag_leffler_slice};
 use adamem_core::systems::{
-    FractionalDuffing, FractionalFitzHughNagumo, FractionalLorenz, FractionalVanDerPol,
-    MittagLefflerDecay, MultiscaleTransient, VectorField,
+    CoupledOscillatorRing, FractionalDuffing, FractionalFitzHughNagumo, FractionalLorenz,
+    FractionalVanDerPol, MittagLefflerDecay, MultiscaleTransient, VectorField,
 };
 use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
@@ -29,6 +34,7 @@ enum BuiltinSystem {
     Lorenz(FractionalLorenz),
     FitzHughNagumo(FractionalFitzHughNagumo),
     MultiscaleTransient(MultiscaleTransient),
+    CoupledRing(CoupledOscillatorRing),
 }
 
 impl BuiltinSystem {
@@ -71,6 +77,11 @@ impl BuiltinSystem {
                 burst_width: get_f64("burst_width", 0.35)?,
                 burst_freq: get_f64("burst_freq", 18.0)?,
             })),
+            "coupled_ring" => Ok(BuiltinSystem::CoupledRing(CoupledOscillatorRing {
+                damping: get_f64("damping", 0.6)?,
+                coupling: get_f64("coupling", 0.25)?,
+                nonlin: get_f64("nonlin", 0.8)?,
+            })),
             other => Err(PyValueError::new_err(format!("Unknown system: {other}"))),
         }
     }
@@ -86,6 +97,7 @@ impl VectorField for BuiltinSystem {
             BuiltinSystem::Lorenz(s) => s.eval(z, t, out),
             BuiltinSystem::FitzHughNagumo(s) => s.eval(z, t, out),
             BuiltinSystem::MultiscaleTransient(s) => s.eval(z, t, out),
+            BuiltinSystem::CoupledRing(s) => s.eval(z, t, out),
         }
     }
 }
@@ -530,6 +542,206 @@ impl PyMemoryController {
     }
 }
 
+#[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, dt, z0, n_steps, local_steps=8, tol=1e-6, level=1, base_intervals=8, include_ir_mode=true, track_cert=true))]
+#[allow(clippy::too_many_arguments)]
+fn solve_system_hybrid<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    dt: f64,
+    z0: PyReadonlyArray1<'py, f64>,
+    n_steps: usize,
+    local_steps: usize,
+    tol: f64,
+    level: usize,
+    base_intervals: usize,
+    include_ir_mode: bool,
+    track_cert: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_sl = z0.as_slice()?;
+    let t_horizon = (n_steps as f64) * dt;
+    let solver = HybridLocalDistantSolver::new(
+        beta,
+        dt,
+        t_horizon,
+        local_steps,
+        tol,
+        level,
+        base_intervals,
+        include_ir_mode,
+    );
+    let sol = solver.solve(&sys, z0_sl, n_steps, track_cert);
+    let d = sol.d;
+    let z_arr = PyArray2::from_vec2(
+        py,
+        &(0..=n_steps)
+            .map(|r| sol.z[r * d..(r + 1) * d].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    let out = PyDict::new(py);
+    out.set_item("z", z_arr)?;
+    out.set_item("k_active", sol.k_active)?;
+    out.set_item("local_steps", sol.local_steps)?;
+    out.set_item("total_mode_updates", sol.total_mode_updates)?;
+    out.set_item("eps_abs_kernel", sol.eps_abs_kernel)?;
+    out.set_item("cert_error_bound", sol.cert_error_bound)?;
+    out.set_item("working_mem_bytes", sol.working_mem_bytes)?;
+    Ok(out)
+}
+
+#[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, dt, z0, n_steps, local_steps=8, tol=1e-4, base_intervals=8, fallback_n_threshold=256, max_level=3))]
+#[allow(clippy::too_many_arguments)]
+fn solve_system_cost_aware_hybrid<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    dt: f64,
+    z0: PyReadonlyArray1<'py, f64>,
+    n_steps: usize,
+    local_steps: usize,
+    tol: f64,
+    base_intervals: usize,
+    fallback_n_threshold: usize,
+    max_level: usize,
+) -> PyResult<Bound<'py, PyDict>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_sl = z0.as_slice()?;
+    let sol = rs_solve_cost_aware_hybrid(
+        &sys,
+        beta,
+        dt,
+        z0_sl,
+        n_steps,
+        local_steps,
+        tol,
+        base_intervals,
+        fallback_n_threshold,
+        max_level,
+    );
+    let d = sol.d;
+    let z_arr = PyArray2::from_vec2(
+        py,
+        &(0..=n_steps)
+            .map(|r| sol.z[r * d..(r + 1) * d].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    let out = PyDict::new(py);
+    out.set_item("z", z_arr)?;
+    out.set_item("used_fallback", sol.used_fallback)?;
+    out.set_item("active_level", sol.active_level)?;
+    out.set_item("k_active", sol.k_active)?;
+    out.set_item("cert_error_bound", sol.cert_error_bound)?;
+    out.set_item("eps_abs_kernel", sol.eps_abs_kernel)?;
+    out.set_item("total_mode_updates", sol.total_mode_updates)?;
+    out.set_item("num_level_switches", sol.num_level_switches)?;
+    out.set_item("working_mem_bytes", sol.working_mem_bytes)?;
+    Ok(out)
+}
+
+#[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, dt, z0, n_steps, tol=1e-6, level=1, base_intervals=8))]
+#[allow(clippy::too_many_arguments)]
+fn solve_system_mclean_pure<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    dt: f64,
+    z0: PyReadonlyArray1<'py, f64>,
+    n_steps: usize,
+    tol: f64,
+    level: usize,
+    base_intervals: usize,
+) -> PyResult<Bound<'py, PyDict>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_sl = z0.as_slice()?;
+    let (z, k_active) =
+        rs_solve_mclean_pure_soe(&sys, beta, dt, z0_sl, n_steps, tol, level, base_intervals);
+    let d = z0_sl.len();
+    let z_arr = PyArray2::from_vec2(
+        py,
+        &(0..=n_steps)
+            .map(|r| z[r * d..(r + 1) * d].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    let out = PyDict::new(py);
+    out.set_item("z", z_arr)?;
+    out.set_item("k_active", k_active)?;
+    Ok(out)
+}
+
+#[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, dt, z0_batch, n_steps, local_steps=8, tol=1e-6, level=1, base_intervals=8, include_ir_mode=true, num_threads=1))]
+#[allow(clippy::too_many_arguments)]
+fn solve_batch_hybrid<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    dt: f64,
+    z0_batch: PyReadonlyArray2<'py, f64>,
+    n_steps: usize,
+    local_steps: usize,
+    tol: f64,
+    level: usize,
+    base_intervals: usize,
+    include_ir_mode: bool,
+    num_threads: usize,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let shape = z0_batch.shape();
+    let batch_size = shape[0];
+    let d = shape[1];
+    let z0_sl = z0_batch.as_slice()?;
+    let t_horizon = (n_steps as f64) * dt;
+    let solver = HybridLocalDistantSolver::new(
+        beta,
+        dt,
+        t_horizon,
+        local_steps,
+        tol,
+        level,
+        base_intervals,
+        include_ir_mode,
+    );
+    let flat = match sys {
+        BuiltinSystem::MittagLeffler(s) => {
+            solver.solve_batch(&s, z0_sl, batch_size, d, n_steps, num_threads)
+        }
+        BuiltinSystem::Duffing(s) => {
+            solver.solve_batch(&s, z0_sl, batch_size, d, n_steps, num_threads)
+        }
+        BuiltinSystem::VanDerPol(s) => {
+            solver.solve_batch(&s, z0_sl, batch_size, d, n_steps, num_threads)
+        }
+        BuiltinSystem::Lorenz(s) => {
+            solver.solve_batch(&s, z0_sl, batch_size, d, n_steps, num_threads)
+        }
+        BuiltinSystem::FitzHughNagumo(s) => {
+            solver.solve_batch(&s, z0_sl, batch_size, d, n_steps, num_threads)
+        }
+        BuiltinSystem::MultiscaleTransient(s) => {
+            solver.solve_batch(&s, z0_sl, batch_size, d, n_steps, num_threads)
+        }
+        BuiltinSystem::CoupledRing(s) => {
+            solver.solve_batch(&s, z0_sl, batch_size, d, n_steps, num_threads)
+        }
+    };
+    let traj_len = (n_steps + 1) * d;
+    let arr = PyArray2::from_vec2(
+        py,
+        &(0..batch_size)
+            .map(|b| flat[b * traj_len..(b + 1) * traj_len].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(arr)
+}
+
 #[pymodule]
 fn _adamem_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gamma, m)?)?;
@@ -547,6 +759,10 @@ fn _adamem_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solve_system_fixed, m)?)?;
     m.add_function(wrap_pyfunction!(solve_system_full_history, m)?)?;
     m.add_function(wrap_pyfunction!(solve_system_incommensurate, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_hybrid, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_cost_aware_hybrid, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_mclean_pure, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_batch_hybrid, m)?)?;
     m.add_class::<PyMemoryController>()?;
     Ok(())
 }
