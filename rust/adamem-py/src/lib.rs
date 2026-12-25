@@ -4,7 +4,7 @@ use adamem_core::graded_mesh::{generate_graded_mesh as rs_generate_graded_mesh, 
 use adamem_core::projection::{
     apply_adjoint_transition as rs_apply_adjoint_transition,
     apply_state_transition as rs_apply_state_transition,
-    compute_projection_matrix as rs_compute_projection_matrix,
+    compute_projection_matrix_with_horizon as rs_compute_projection_matrix_with_horizon,
 };
 use adamem_core::solvers::{
     compute_etd_operators_into, AdaptiveSOEFDESolver, FixedSOEFDESolver, FullHistoryFDESolver,
@@ -135,18 +135,19 @@ fn evaluate_soe_kernel<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (lambdas_old, lambdas_new, regularization=1e-8))]
+#[pyo3(signature = (lambdas_old, lambdas_new, regularization=1e-8, horizon=None))]
 fn compute_projection_matrix<'py>(
     py: Python<'py>,
     lambdas_old: PyReadonlyArray1<'py, f64>,
     lambdas_new: PyReadonlyArray1<'py, f64>,
     regularization: f64,
+    horizon: Option<f64>,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let old_sl = lambdas_old.as_slice()?;
     let new_sl = lambdas_new.as_slice()?;
     let k_old = old_sl.len();
     let k_new = new_sl.len();
-    let r = rs_compute_projection_matrix(old_sl, new_sl, regularization);
+    let r = rs_compute_projection_matrix_with_horizon(old_sl, new_sl, regularization, horizon);
     let arr = PyArray2::from_vec2(
         py,
         &(0..k_new)

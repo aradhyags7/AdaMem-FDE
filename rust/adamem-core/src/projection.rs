@@ -62,34 +62,80 @@ fn solve_linear_system(n: usize, m: usize, a_in: &[f64], b_in: &[f64]) -> Vec<f6
     x
 }
 
+/// Evaluates the finite-horizon inner product \int_0^t e^{-s \tau} d\tau = (1 - e^{-st}) / s
+/// with Taylor series stability for st < 1e-6.
+#[inline]
+fn finite_horizon_entry(sum_lam: f64, horizon: f64) -> f64 {
+    let st = sum_lam * horizon;
+    if st < 1e-6 {
+        horizon * (1.0 - 0.5 * st + (st * st) / 6.0 - (st * st * st) / 24.0)
+    } else {
+        (1.0 - (-st).exp()) / sum_lam
+    }
+}
+
 /// Computes R of shape (K_new, K_old) stored row-major.
-/// Note: G_reg is symmetric so solving G_reg * R^T = H^T gives R^T of shape (K_old, K_new),
-/// which we transpose back to row-major (K_new, K_old).
-pub fn compute_projection_matrix(
+/// - When `horizon` is `None`: uses unbounded L2([0, inf)) Cauchy-Gram inner product with
+///   additive regularization `regularization * I`.
+/// - When `horizon` is `Some(t)` (t > 0): uses exact history-support L2([0, t]) inner product
+///   with scale-invariant relative regularization `regularization * max_k G_{k,k} * I`.
+pub fn compute_projection_matrix_with_horizon(
     lambdas_old: &[f64],
     lambdas_new: &[f64],
     regularization: f64,
+    horizon: Option<f64>,
 ) -> Vec<f64> {
     let k_old = lambdas_old.len();
     let k_new = lambdas_new.len();
 
-    // G_reg: k_old x k_old
     let mut g_reg = vec![0.0; k_old * k_old];
-    for k in 0..k_old {
-        for l in 0..k_old {
-            let mut val = 1.0 / (lambdas_old[k] + lambdas_old[l]);
-            if k == l {
-                val += regularization;
+    let mut max_diag = 0.0_f64;
+
+    match horizon {
+        Some(t) if t > 0.0 => {
+            for k in 0..k_old {
+                for l in 0..k_old {
+                    let val = finite_horizon_entry(lambdas_old[k] + lambdas_old[l], t);
+                    if k == l && val > max_diag {
+                        max_diag = val;
+                    }
+                    g_reg[k * k_old + l] = val;
+                }
             }
-            g_reg[k * k_old + l] = val;
+            let shift = regularization * max_diag.max(1e-15);
+            for k in 0..k_old {
+                g_reg[k * k_old + k] += shift;
+            }
+        }
+        _ => {
+            for k in 0..k_old {
+                for l in 0..k_old {
+                    let mut val = 1.0 / (lambdas_old[k] + lambdas_old[l]);
+                    if k == l {
+                        val += regularization;
+                    }
+                    g_reg[k * k_old + l] = val;
+                }
+            }
         }
     }
 
-    // H^T: k_old x k_new where (H^T)_{k, j} = H_{j, k} = 1 / (\lambda_j^+ + \lambda_k^-)
+    // H^T: k_old x k_new where (H^T)_{k, j} = H_{j, k} = <\phi_j^+, \phi_k^->
     let mut h_t = vec![0.0; k_old * k_new];
-    for k in 0..k_old {
-        for j in 0..k_new {
-            h_t[k * k_new + j] = 1.0 / (lambdas_new[j] + lambdas_old[k]);
+    match horizon {
+        Some(t) if t > 0.0 => {
+            for k in 0..k_old {
+                for j in 0..k_new {
+                    h_t[k * k_new + j] = finite_horizon_entry(lambdas_new[j] + lambdas_old[k], t);
+                }
+            }
+        }
+        _ => {
+            for k in 0..k_old {
+                for j in 0..k_new {
+                    h_t[k * k_new + j] = 1.0 / (lambdas_new[j] + lambdas_old[k]);
+                }
+            }
         }
     }
 
@@ -104,6 +150,15 @@ pub fn compute_projection_matrix(
         }
     }
     r
+}
+
+/// Backward-compatible wrapper using L2([0, inf)) inner product.
+pub fn compute_projection_matrix(
+    lambdas_old: &[f64],
+    lambdas_new: &[f64],
+    regularization: f64,
+) -> Vec<f64> {
+    compute_projection_matrix_with_horizon(lambdas_old, lambdas_new, regularization, None)
 }
 
 /// Applies forward memory state transition: m^+ = R m^-.
@@ -195,5 +250,41 @@ mod tests {
                 assert!((r[i * k + j] - expected).abs() < 1e-4);
             }
         }
+    }
+
+    #[test]
+    fn test_finite_horizon_constant_forcing_exactness() {
+        let gen = DyadicSOEGenerator::new(4);
+        let soe_old = gen.generate(0.75, 0.01, 5.0, 1e-3, Some(8));
+        let soe_new = gen.generate(0.75, 0.01, 5.0, 1e-3, Some(16));
+        let t = 4.0;
+        let r = compute_projection_matrix_with_horizon(
+            &soe_old.lambdas,
+            &soe_new.lambdas,
+            1e-10,
+            Some(t),
+        );
+
+        // Exact integral for constant forcing f(s) = 1: m_k(t) = (1 - exp(-lam_k * t)) / lam_k
+        let m_old: Vec<f64> = soe_old
+            .lambdas
+            .iter()
+            .map(|&l| finite_horizon_entry(l, t))
+            .collect();
+        let m_new_exact: Vec<f64> = soe_new
+            .lambdas
+            .iter()
+            .map(|&l| finite_horizon_entry(l, t))
+            .collect();
+
+        let m_new_hat = apply_state_transition(&m_old, &r, soe_old.num_modes, soe_new.num_modes);
+        let err_sq: f64 = m_new_hat
+            .iter()
+            .zip(m_new_exact.iter())
+            .map(|(a, b)| (a - b).powi(2))
+            .sum();
+        let norm_sq: f64 = m_new_exact.iter().map(|b| b.powi(2)).sum();
+        let rel_err = (err_sq / norm_sq).sqrt();
+        assert!(rel_err < 1e-6, "Finite-horizon constant forcing rel_err={rel_err}");
     }
 }

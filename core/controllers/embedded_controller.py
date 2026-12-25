@@ -91,7 +91,10 @@ class MemoryErrorController:
         )
         self.shadow_lambdas, self.shadow_weights = self.shadow_soe.to_torch(dtype=dtype, device=device)
         self.R_to_shadow = compute_projection_matrix(
-            self.current_soe.lambdas, self.shadow_soe.lambdas
+            self.current_soe.lambdas,
+            self.shadow_soe.lambdas,
+            regularization=1e-10,
+            horizon=float(T),
         ).to(dtype=dtype, device=device)
 
         # Adaptation history for adjoint backprop
@@ -202,10 +205,14 @@ class MemoryErrorController:
         )
         new_K = len(new_soe.lambdas)
 
-        # Compute Cauchy-Gram projection matrix R: R^{old_K} -> R^{new_K}
-        R = compute_projection_matrix(old_soe.lambdas, new_soe.lambdas).to(
-            dtype=self.dtype, device=self.device
-        )
+        # Compute finite-horizon L2([0, t]) Cauchy-Gram projection matrix R: R^{old_K} -> R^{new_K}
+        active_horizon = max(float(t), float(self.delta_t))
+        R = compute_projection_matrix(
+            old_soe.lambdas,
+            new_soe.lambdas,
+            regularization=1e-10,
+            horizon=active_horizon,
+        ).to(dtype=self.dtype, device=self.device)
 
         # Update active state
         self.current_K = new_K
@@ -220,7 +227,10 @@ class MemoryErrorController:
             dtype=self.dtype, device=self.device
         )
         self.R_to_shadow = compute_projection_matrix(
-            new_soe.lambdas, self.shadow_soe.lambdas
+            new_soe.lambdas,
+            self.shadow_soe.lambdas,
+            regularization=1e-10,
+            horizon=float(self.T),
         ).to(dtype=self.dtype, device=self.device)
 
         return AdaptationEvent(

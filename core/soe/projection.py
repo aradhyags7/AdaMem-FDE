@@ -52,10 +52,25 @@ def _apply_rust_transition(
     return torch.from_numpy(np.array(out_2d, dtype=np.float64)).reshape(out_shape)
 
 
+def _finite_horizon_gram(
+    l_a: torch.Tensor,
+    l_b: torch.Tensor,
+    horizon: float,
+) -> torch.Tensor:
+    """Computes <e^{-l_a s}, e^{-l_b s}>_{L2([0, horizon])} = (1 - e^{-(l_a+l_b) t}) / (l_a+l_b)."""
+    s = l_a.unsqueeze(1) + l_b.unsqueeze(0)
+    st = s * horizon
+    small = st < 1e-6
+    taylor = horizon * (1.0 - 0.5 * st + (st ** 2) / 6.0 - (st ** 3) / 24.0)
+    exact = (1.0 - torch.exp(-st)) / torch.where(small, torch.ones_like(s), s)
+    return torch.where(small, taylor, exact)
+
+
 def compute_projection_matrix(
     lambdas_old: Union[np.ndarray, torch.Tensor],
     lambdas_new: Union[np.ndarray, torch.Tensor],
     regularization: float = 1e-8,
+    horizon: Union[float, None] = None,
 ) -> torch.Tensor:
     """
     Computes the optimal least-squares transition matrix R: R^{K^-} -> R^{K^+}.
@@ -63,7 +78,9 @@ def compute_projection_matrix(
     Args:
         lambdas_old: Decay rates of old memory representation \lambda^-, shape (K^-).
         lambdas_new: Decay rates of new memory representation \lambda^+, shape (K^+).
-        regularization: Ridge parameter \sigma for numerical stability of Cauchy matrix inversion.
+        regularization: Ridge parameter \sigma for numerical stability (relative to max(diag(G)) when horizon is given).
+        horizon: Optional finite history support [0, horizon] (recommended: transition time t_j).
+            When None, falls back to L2([0, inf)) Cauchy-Gram inner products.
 
     Returns:
         R: Transition matrix of shape (K^+, K^-) as a PyTorch tensor (float64).
@@ -80,7 +97,8 @@ def compute_projection_matrix(
                 lambdas_new if isinstance(lambdas_new, np.ndarray) else lambdas_new.detach().numpy(),
                 dtype=np.float64,
             )
-            r_np = _adamem_rs.compute_projection_matrix(old_np, new_np, float(regularization))
+            h_val = float(horizon) if (horizon is not None and horizon > 0.0) else None
+            r_np = _adamem_rs.compute_projection_matrix(old_np, new_np, float(regularization), h_val)
             return torch.from_numpy(np.array(r_np, dtype=np.float64))
 
     if isinstance(lambdas_old, np.ndarray):
@@ -93,20 +111,18 @@ def compute_projection_matrix(
     else:
         l_new = lambdas_new.to(dtype=torch.float64)
 
-    # Cauchy Gram matrix for old basis: G_{k, l} = 1 / (lambda_k^- + lambda_l^-)
-    # Shape: (K^-, K^-)
-    G = 1.0 / (l_old.unsqueeze(1) + l_old.unsqueeze(0))
-
-    # Cross Cauchy Gram matrix: H_{j, k} = 1 / (lambda_j^+ + lambda_k^-)
-    # Shape: (K^+, K^-)
-    H = 1.0 / (l_new.unsqueeze(1) + l_old.unsqueeze(0))
-
-    # Solve R = H * (G + sigma * I)^{-1}
     K_old = l_old.shape[0]
-    reg_eye = regularization * torch.eye(K_old, dtype=torch.float64, device=l_old.device)
-    G_reg = G + reg_eye
+    if horizon is not None and horizon > 0.0:
+        G = _finite_horizon_gram(l_old, l_old, float(horizon))
+        H = _finite_horizon_gram(l_new, l_old, float(horizon))
+        dmax = max(float(torch.max(torch.diag(G)).item()), 1e-15)
+        reg_eye = (regularization * dmax) * torch.eye(K_old, dtype=torch.float64, device=l_old.device)
+    else:
+        G = 1.0 / (l_old.unsqueeze(1) + l_old.unsqueeze(0))
+        H = 1.0 / (l_new.unsqueeze(1) + l_old.unsqueeze(0))
+        reg_eye = regularization * torch.eye(K_old, dtype=torch.float64, device=l_old.device)
 
-    # Using torch.linalg.solve: (G_reg^T R^T = H^T) => R = (solve(G_reg, H^T))^T
+    G_reg = G + reg_eye
     R = torch.linalg.solve(G_reg, H.T).T
 
     return R

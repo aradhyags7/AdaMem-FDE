@@ -1,7 +1,7 @@
 //! Embedded Error Controller for Dynamic Fractional Memory Adaptation.
 
 use crate::dyadic_quadrature::{DyadicSOEGenerator, SOEWeights};
-use crate::projection::{apply_state_transition, compute_projection_matrix};
+use crate::projection::{apply_state_transition, compute_projection_matrix_with_horizon};
 use crate::special::gamma;
 
 /// Type of memory mode reconfiguration event.
@@ -86,7 +86,12 @@ impl MemoryErrorController {
         let shadow_delta = delta_k.max(4);
         let shadow_soe =
             generator.generate(beta, delta_t, t_horizon, tol * 0.1, Some(current_k + shadow_delta));
-        let r_to_shadow = compute_projection_matrix(&current_soe.lambdas, &shadow_soe.lambdas, 1e-8);
+        let r_to_shadow = compute_projection_matrix_with_horizon(
+            &current_soe.lambdas,
+            &shadow_soe.lambdas,
+            1e-10,
+            Some(t_horizon),
+        );
 
         Self {
             beta,
@@ -217,7 +222,13 @@ impl MemoryErrorController {
             .generator
             .generate(self.beta, self.delta_t, self.t_horizon, self.tol, Some(new_k_req));
         let new_k = new_soe.num_modes;
-        let r = compute_projection_matrix(&self.current_soe.lambdas, &new_soe.lambdas, 1e-8);
+        let active_horizon = t.max(self.delta_t);
+        let r = compute_projection_matrix_with_horizon(
+            &self.current_soe.lambdas,
+            &new_soe.lambdas,
+            1e-10,
+            Some(active_horizon),
+        );
 
         self.current_k = new_k;
         self.current_soe = new_soe;
@@ -229,8 +240,12 @@ impl MemoryErrorController {
             self.tol * 0.1,
             Some(new_k + self.shadow_delta),
         );
-        self.r_to_shadow =
-            compute_projection_matrix(&self.current_soe.lambdas, &self.shadow_soe.lambdas, 1e-8);
+        self.r_to_shadow = compute_projection_matrix_with_horizon(
+            &self.current_soe.lambdas,
+            &self.shadow_soe.lambdas,
+            1e-10,
+            Some(self.t_horizon),
+        );
 
         AdaptationEvent {
             step_idx,
