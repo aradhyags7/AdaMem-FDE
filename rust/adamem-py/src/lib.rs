@@ -11,6 +11,7 @@ use adamem_core::hybrid_soe::{
     solve_mclean_pure_soe as rs_solve_mclean_pure_soe,
     HybridLocalDistantSolver,
 };
+use adamem_core::multirate_soe::MultirateHybridSolver;
 use adamem_core::solvers::{
     compute_etd_operators_into, AdaptiveSOEFDESolver, FixedSOEFDESolver, FullHistoryFDESolver,
     IncommensurateSOEFDESolver,
@@ -21,7 +22,8 @@ use adamem_core::systems::{
     FractionalVanDerPol, MittagLefflerDecay, MultiscaleTransient, VectorField,
 };
 use numpy::{
-    IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
+    IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
+    PyUntypedArrayMethods,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -742,6 +744,125 @@ fn solve_batch_hybrid<'py>(
     Ok(arr)
 }
 
+#[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, dt, z0, n_steps, local_steps=8, tol=1e-8, level=2, base_intervals=8, macro_m=16, theta_split=0.10))]
+#[allow(clippy::too_many_arguments)]
+fn solve_system_multirate<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    dt: f64,
+    z0: PyReadonlyArray1<'py, f64>,
+    n_steps: usize,
+    local_steps: usize,
+    tol: f64,
+    level: usize,
+    base_intervals: usize,
+    macro_m: usize,
+    theta_split: f64,
+) -> PyResult<Bound<'py, PyDict>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_vec = z0.as_slice()?.to_vec();
+    let d = z0_vec.len();
+    let t_horizon = (n_steps as f64) * dt;
+    let solver = MultirateHybridSolver::new(
+        beta,
+        dt,
+        t_horizon,
+        local_steps,
+        tol,
+        level,
+        base_intervals,
+        macro_m,
+        theta_split,
+    );
+    let sol = py.allow_threads(|| solver.solve(&sys, &z0_vec, n_steps));
+    let z_arr = PyArray2::zeros(py, [n_steps + 1, d], false);
+    unsafe {
+        z_arr.as_slice_mut()?.copy_from_slice(&sol.z);
+    }
+    let out = PyDict::new(py);
+    out.set_item("z", z_arr)?;
+    out.set_item("k_total", sol.k_total)?;
+    out.set_item("k_fast", sol.k_fast)?;
+    out.set_item("k_slow", sol.k_slow)?;
+    out.set_item("macro_m", sol.macro_m)?;
+    out.set_item("mode_updates", sol.mode_updates)?;
+    out.set_item("single_rate_equiv_updates", sol.single_rate_equiv_updates)?;
+    out.set_item("working_mem_bytes", sol.working_mem_bytes)?;
+    Ok(out)
+}
+
+#[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, dt, z0_batch, n_steps, local_steps=8, tol=1e-8, level=2, base_intervals=8, macro_m=16, theta_split=0.10, num_threads=1, store_full=true))]
+#[allow(clippy::too_many_arguments)]
+fn solve_batch_multirate_zerocopy<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    dt: f64,
+    z0_batch: PyReadonlyArray2<'py, f64>,
+    n_steps: usize,
+    local_steps: usize,
+    tol: f64,
+    level: usize,
+    base_intervals: usize,
+    macro_m: usize,
+    theta_split: f64,
+    num_threads: usize,
+    store_full: bool,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let shape = z0_batch.shape();
+    let batch_size = shape[0];
+    let d = shape[1];
+    let z0_slice = z0_batch.as_slice()?;
+    let cols = if store_full { (n_steps + 1) * d } else { d };
+    let out_arr = PyArray2::zeros(py, [batch_size, cols], false);
+    let out_slice = unsafe { out_arr.as_slice_mut()? };
+    let t_horizon = (n_steps as f64) * dt;
+    let solver = MultirateHybridSolver::new(
+        beta,
+        dt,
+        t_horizon,
+        local_steps,
+        tol,
+        level,
+        base_intervals,
+        macro_m,
+        theta_split,
+    );
+    // Run completely GIL-free writing directly into NumPy's pre-allocated contiguous buffer!
+    py.allow_threads(|| {
+        match sys {
+            BuiltinSystem::MittagLeffler(s) => solver.solve_batch_into(
+                &s, z0_slice, batch_size, d, n_steps, num_threads, store_full, out_slice,
+            ),
+            BuiltinSystem::Duffing(s) => solver.solve_batch_into(
+                &s, z0_slice, batch_size, d, n_steps, num_threads, store_full, out_slice,
+            ),
+            BuiltinSystem::VanDerPol(s) => solver.solve_batch_into(
+                &s, z0_slice, batch_size, d, n_steps, num_threads, store_full, out_slice,
+            ),
+            BuiltinSystem::Lorenz(s) => solver.solve_batch_into(
+                &s, z0_slice, batch_size, d, n_steps, num_threads, store_full, out_slice,
+            ),
+            BuiltinSystem::FitzHughNagumo(s) => solver.solve_batch_into(
+                &s, z0_slice, batch_size, d, n_steps, num_threads, store_full, out_slice,
+            ),
+            BuiltinSystem::MultiscaleTransient(s) => solver.solve_batch_into(
+                &s, z0_slice, batch_size, d, n_steps, num_threads, store_full, out_slice,
+            ),
+            BuiltinSystem::CoupledRing(s) => solver.solve_batch_into(
+                &s, z0_slice, batch_size, d, n_steps, num_threads, store_full, out_slice,
+            ),
+        }
+    });
+    Ok(out_arr)
+}
+
 #[pymodule]
 fn _adamem_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gamma, m)?)?;
@@ -763,6 +884,8 @@ fn _adamem_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solve_system_cost_aware_hybrid, m)?)?;
     m.add_function(wrap_pyfunction!(solve_system_mclean_pure, m)?)?;
     m.add_function(wrap_pyfunction!(solve_batch_hybrid, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_multirate, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_batch_multirate_zerocopy, m)?)?;
     m.add_class::<PyMemoryController>()?;
     Ok(())
 }
