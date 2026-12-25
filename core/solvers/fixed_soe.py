@@ -15,6 +15,7 @@ import numpy as np
 import scipy.special as sp
 import torch
 
+from core.rust_backend import RUST_AVAILABLE, _adamem_rs, resolve_builtin_system
 from core.soe.dyadic_quadrature import DyadicSOEGenerator, SOEWeights
 
 
@@ -81,6 +82,31 @@ class FixedSOEFDESolver:
         device = z0.device
         dtype = z0.dtype
         beta_val = float(self.beta.item()) if isinstance(self.beta, torch.Tensor) else float(self.beta)
+
+        if (
+            RUST_AVAILABLE
+            and self.soe_weights is None
+            and self.delta_t is None
+            and self.T is None
+            and device.type == "cpu"
+            and dtype == torch.float64
+            and z0.ndim == 1
+            and t_grid.device.type == "cpu"
+            and t_grid.dtype == torch.float64
+        ):
+            resolved = resolve_builtin_system(f)
+            if resolved is not None:
+                sys_name, sys_params = resolved
+                z_np = _adamem_rs.solve_system_fixed(
+                    sys_name,
+                    sys_params,
+                    beta_val,
+                    int(self.num_modes),
+                    np.ascontiguousarray(z0.detach().numpy(), dtype=np.float64),
+                    np.ascontiguousarray(t_grid.detach().numpy(), dtype=np.float64),
+                )
+                return torch.from_numpy(np.array(z_np, dtype=np.float64))
+
         gamma_factor = 1.0 / sp.gamma(beta_val)
 
         self._ensure_weights(dt_min, T_horizon, dtype, device)

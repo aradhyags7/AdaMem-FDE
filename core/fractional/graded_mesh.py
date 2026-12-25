@@ -18,6 +18,8 @@ from typing import Optional, Tuple, Union
 import numpy as np
 import torch
 
+from core.rust_backend import RUST_AVAILABLE, _adamem_rs
+
 
 def optimal_grading_exponent(beta: Union[float, torch.Tensor]) -> float:
     """
@@ -30,6 +32,8 @@ def optimal_grading_exponent(beta: Union[float, torch.Tensor]) -> float:
         r: Grading exponent >= 1.0. For beta=1 (standard ODE), r=1 (uniform mesh).
     """
     beta_val = float(beta.item()) if isinstance(beta, torch.Tensor) else float(beta)
+    if RUST_AVAILABLE:
+        return float(_adamem_rs.get_optimal_grading_exponent(beta_val))
     if not (0.0 < beta_val <= 1.0):
         raise ValueError(f"beta must be in (0, 1], got {beta_val}")
     return (2.0 - beta_val) / beta_val
@@ -57,6 +61,12 @@ def generate_graded_mesh(
     Returns:
         t_grid: 1D torch.Tensor of shape (N + 1,) with t_0 = 0 and t_N = T.
     """
+    if RUST_AVAILABLE and (device is None or device.type == "cpu") and dtype == torch.float64:
+        arr = _adamem_rs.generate_graded_mesh(
+            float(T), int(N), float(beta), float(r) if r is not None else None
+        )
+        return torch.from_numpy(np.array(arr, dtype=np.float64))
+
     if N < 1:
         raise ValueError(f"N must be >= 1, got {N}")
     if T <= 0:

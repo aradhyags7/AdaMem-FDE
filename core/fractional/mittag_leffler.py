@@ -11,6 +11,8 @@ from typing import Union
 import numpy as np
 import scipy.special as sp
 
+from core.rust_backend import RUST_AVAILABLE, _adamem_rs
+
 
 def mittag_leffler(
     alpha: float,
@@ -34,6 +36,15 @@ def mittag_leffler(
     """
     is_scalar = np.isscalar(z)
     z_arr = np.atleast_1d(np.asarray(z, dtype=np.float64))
+
+    if RUST_AVAILABLE:
+        flat_out = _adamem_rs.mittag_leffler(
+            float(alpha), float(beta), z_arr.ravel().tolist(), float(tol), int(max_terms)
+        )
+        if is_scalar:
+            return float(flat_out[0])
+        return np.asarray(flat_out, dtype=np.float64).reshape(z_arr.shape)
+
     res = np.zeros_like(z_arr)
 
     # For alpha == 1, beta == 1: E_{1,1}(z) = exp(z)

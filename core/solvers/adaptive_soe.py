@@ -13,6 +13,7 @@ import scipy.special as sp
 import torch
 
 from core.controllers.embedded_controller import MemoryErrorController, AdaptationEvent
+from core.rust_backend import RUST_AVAILABLE, _adamem_rs, resolve_builtin_system
 from core.soe.dyadic_quadrature import DyadicSOEGenerator, SOEWeights
 from core.soe.projection import compute_projection_matrix, apply_state_transition
 
@@ -111,6 +112,57 @@ class AdaptiveSOEFDESolver:
         device = z0.device
         dtype = z0.dtype
         beta_val = float(self.beta.item()) if isinstance(self.beta, torch.Tensor) else float(self.beta)
+
+        if (
+            RUST_AVAILABLE
+            and device.type == "cpu"
+            and dtype == torch.float64
+            and z0.ndim == 1
+            and t_grid.device.type == "cpu"
+            and t_grid.dtype == torch.float64
+        ):
+            resolved = resolve_builtin_system(f)
+            if resolved is not None:
+                sys_name, sys_params = resolved
+                res = _adamem_rs.solve_system_adaptive(
+                    sys_name,
+                    sys_params,
+                    beta_val,
+                    np.ascontiguousarray(z0.detach().numpy(), dtype=np.float64),
+                    np.ascontiguousarray(t_grid.detach().numpy(), dtype=np.float64),
+                    float(self.tol),
+                    int(self.K_init),
+                    int(self.K_min),
+                    int(self.K_max),
+                    int(self.delta_K),
+                    float(self.prune_ratio),
+                    int(self.patience),
+                    False,
+                )
+                events = [
+                    AdaptationEvent(
+                        step_idx=int(ev["step_idx"]),
+                        t=float(ev["t"]),
+                        K_old=int(ev["k_old"]),
+                        K_new=int(ev["k_new"]),
+                        R=torch.from_numpy(np.array(ev["R"], dtype=np.float64)),
+                        error_est=float(ev["error_est"]),
+                        event_type=str(ev["event_type"]),
+                    )
+                    for ev in res["events"]
+                ]
+                return SolverSolution(
+                    z=torch.from_numpy(np.array(res["z"], dtype=np.float64)),
+                    t=t_grid,
+                    m_final=torch.from_numpy(np.array(res["m_final"], dtype=np.float64)),
+                    events=events,
+                    modes_history=list(res["modes_history"]),
+                    avg_modes=float(res["avg_modes"]),
+                    max_modes=int(res["max_modes"]),
+                    num_adaptations=int(res["num_adaptations"]),
+                    m_history=None,
+                )
+
         gamma_factor = 1.0 / sp.gamma(beta_val)
 
         # Initialize embedded memory controller

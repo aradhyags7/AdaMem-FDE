@@ -24,7 +24,32 @@ Consequently:
 
 import numpy as np
 import torch
-from typing import Tuple, Union
+from typing import Callable, Tuple, Union
+
+from core.rust_backend import RUST_AVAILABLE, _adamem_rs
+
+
+def _can_use_rust_cpu(tensor: torch.Tensor, ref: torch.Tensor) -> bool:
+    return (
+        RUST_AVAILABLE
+        and tensor.device.type == "cpu"
+        and ref.device.type == "cpu"
+        and tensor.dtype == torch.float64
+    )
+
+
+def _apply_rust_transition(
+    vec: torch.Tensor,
+    R: torch.Tensor,
+    rust_fn: Callable[[np.ndarray, np.ndarray], np.ndarray],
+) -> torch.Tensor:
+    orig_shape = vec.shape
+    k_in = orig_shape[-1]
+    vec_2d = np.ascontiguousarray(vec.detach().reshape(-1, k_in).numpy(), dtype=np.float64)
+    r_2d = np.ascontiguousarray(R.detach().to(dtype=torch.float64).numpy(), dtype=np.float64)
+    out_2d = rust_fn(vec_2d, r_2d)
+    out_shape = orig_shape[:-1] + (out_2d.shape[-1],)
+    return torch.from_numpy(np.array(out_2d, dtype=np.float64)).reshape(out_shape)
 
 
 def compute_projection_matrix(
@@ -43,6 +68,21 @@ def compute_projection_matrix(
     Returns:
         R: Transition matrix of shape (K^+, K^-) as a PyTorch tensor (float64).
     """
+    if RUST_AVAILABLE:
+        old_is_cpu = isinstance(lambdas_old, np.ndarray) or lambdas_old.device.type == "cpu"
+        new_is_cpu = isinstance(lambdas_new, np.ndarray) or lambdas_new.device.type == "cpu"
+        if old_is_cpu and new_is_cpu:
+            old_np = np.ascontiguousarray(
+                lambdas_old if isinstance(lambdas_old, np.ndarray) else lambdas_old.detach().numpy(),
+                dtype=np.float64,
+            )
+            new_np = np.ascontiguousarray(
+                lambdas_new if isinstance(lambdas_new, np.ndarray) else lambdas_new.detach().numpy(),
+                dtype=np.float64,
+            )
+            r_np = _adamem_rs.compute_projection_matrix(old_np, new_np, float(regularization))
+            return torch.from_numpy(np.array(r_np, dtype=np.float64))
+
     if isinstance(lambdas_old, np.ndarray):
         l_old = torch.tensor(lambdas_old, dtype=torch.float64)
     else:
@@ -87,6 +127,8 @@ def apply_state_transition(
         m_new: New memory state vector, shape (..., K^+).
     """
     # Matrix multiplication on the last dimension: (..., K^-) @ (K^+, K^-)^T => (..., K^+)
+    if _can_use_rust_cpu(m_old, R) and not m_old.requires_grad and not R.requires_grad:
+        return _apply_rust_transition(m_old, R, _adamem_rs.apply_state_transition)
     return torch.matmul(m_old, R.T.to(m_old.dtype))
 
 
@@ -105,4 +147,6 @@ def apply_adjoint_transition(
         lambda_old: Adjoint state vector before transition, shape (..., K^-).
     """
     # lambda^- = lambda^+ @ R => shape (..., K^-)
+    if _can_use_rust_cpu(lambda_new, R) and not lambda_new.requires_grad and not R.requires_grad:
+        return _apply_rust_transition(lambda_new, R, _adamem_rs.apply_adjoint_transition)
     return torch.matmul(lambda_new, R.to(lambda_new.dtype))

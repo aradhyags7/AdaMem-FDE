@@ -17,6 +17,8 @@ import numpy as np
 import scipy.special as sp
 import torch
 
+from core.rust_backend import RUST_AVAILABLE, _adamem_rs
+
 
 @dataclass
 class SOEWeights:
@@ -74,6 +76,26 @@ class DyadicSOEGenerator:
         gamma = 1.0 - beta
         assert 0.0 < gamma < 1.0, f"Expected 0 < beta < 1, got beta={beta}"
         assert delta_t > 0.0 and T > delta_t, f"Invalid interval [{delta_t}, {T}]"
+
+        if RUST_AVAILABLE:
+            lambdas, weights = _adamem_rs.dyadic_generate(
+                float(beta),
+                float(delta_t),
+                float(T),
+                float(tol),
+                int(num_modes) if num_modes is not None else None,
+                int(self.gl_order),
+            )
+            lambdas_np = np.asarray(lambdas, dtype=np.float64)
+            weights_np = np.asarray(weights, dtype=np.float64)
+            return SOEWeights(
+                lambdas=lambdas_np,
+                weights=weights_np,
+                beta=beta,
+                delta_t=delta_t,
+                T=T,
+                num_modes=len(lambdas_np),
+            )
 
         # Truncation limits for u = ln(\lambda):
         # As u -> -\infty: e^{-s e^u} \approx 1, integrand ~ e^{\gamma u}.
@@ -146,6 +168,15 @@ class DyadicSOEGenerator:
         Evaluates the SOE approximation K_SOE(s) = \sum_{k=1}^K w_k e^{-\lambda_k s}.
         """
         s_arr = np.asarray(s, dtype=np.float64)
+        if RUST_AVAILABLE:
+            approx = _adamem_rs.evaluate_soe_kernel(
+                np.ascontiguousarray(s_arr.ravel(), dtype=np.float64),
+                np.ascontiguousarray(soe.lambdas, dtype=np.float64),
+                np.ascontiguousarray(soe.weights, dtype=np.float64),
+            )
+            if np.isscalar(s):
+                return float(approx[0])
+            return np.asarray(approx, dtype=np.float64).reshape(s_arr.shape)
         # s_arr shape: (...), lambdas shape: (K,)
         # Broadcast product: s_arr[..., None] * lambdas[None, :]
         exponent = -np.outer(s_arr.ravel(), soe.lambdas)  # (N, K)

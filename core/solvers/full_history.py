@@ -15,6 +15,8 @@ import numpy as np
 import scipy.special as sp
 import torch
 
+from core.rust_backend import RUST_AVAILABLE, _adamem_rs, resolve_builtin_system
+
 
 class FullHistoryFDESolver:
     """
@@ -49,6 +51,26 @@ class FullHistoryFDESolver:
         N = len(t_grid) - 1
         dt = float((t_grid[1] - t_grid[0]).item())
         beta = self.beta
+
+        if (
+            RUST_AVAILABLE
+            and z0.device.type == "cpu"
+            and z0.dtype == torch.float64
+            and z0.ndim == 1
+            and t_grid.device.type == "cpu"
+            and t_grid.dtype == torch.float64
+        ):
+            resolved = resolve_builtin_system(f)
+            if resolved is not None:
+                sys_name, sys_params = resolved
+                z_np = _adamem_rs.solve_system_full_history(
+                    sys_name,
+                    sys_params,
+                    float(beta),
+                    np.ascontiguousarray(z0.detach().numpy(), dtype=np.float64),
+                    np.ascontiguousarray(t_grid.detach().numpy(), dtype=np.float64),
+                )
+                return torch.from_numpy(np.array(z_np, dtype=np.float64))
 
         # Precompute common factors
         gamma_beta = sp.gamma(beta)
