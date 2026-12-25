@@ -18,11 +18,11 @@ def test_claims_manifest_exists():
     assert manifest_path.exists(), "claims_manifest.json must exist"
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = json.load(f)
-    assert len(manifest) >= 220, f"Expected at least 220 claims, got {len(manifest)}"
+    assert len(manifest) >= 228, f"Expected at least 228 claims, got {len(manifest)}"
 
 
 def test_generated_tables_exist():
-    for table_num in [2, 3, 4, 5, 6, 7, 8, 9]:
+    for table_num in [2, 3, 4, 5, 6, 7, 8, 9, 10]:
         tex_path = GEN_TABLES / f"table{table_num}.tex"
         assert tex_path.exists(), f"table{table_num}.tex must exist"
         content = tex_path.read_text(encoding="utf-8")
@@ -108,3 +108,14 @@ def test_phase12_table9_matches_raw_json():
     assert f"{p12g['strategies']['smooth_gated']['beta_abs_err']:.4f}" in t9
     assert "G2 MIXED" in t9
     assert "G5 MIXED" in t9
+
+
+def test_phase13_table10_matches_raw_json():
+    """Verify Table 10 cells and G1-G10 gates trace directly to results/phase13*.json."""
+    t10 = (GEN_TABLES / "table10.tex").read_text(encoding="utf-8")
+    p13i = json.loads((ROOT / "results" / "phase13i_benchmarks.json").read_text(encoding="utf-8"))
+    duf1m = next(r for r in p13i["held_out_multirate"] if r["config"] == "Duffing_1M_L2_M16")
+    assert f"{duf1m['multirate_ms']:.2f}" in t10
+    assert "G5 PASS" in t10
+    assert "G2 MIXED" in t10
+    assert "G8 MIXED" in t10

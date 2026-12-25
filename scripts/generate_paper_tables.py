@@ -816,6 +816,86 @@ def generate_table9():
 
 
 # ============================================================================
+# PHASE XIII — Table 10 (Multirate, Gronwall, Extreme Order, G1-G10)
+# Source: results/phase13b..phase13i JSONs
+# ============================================================================
+def generate_table10():
+    def _load(name):
+        with open(RESULTS / name, encoding="utf-8") as f:
+            return json.load(f)
+
+    j13b = _load("phase13b_global_cert.json")
+    j13c = _load("phase13c_multirate.json")
+    j13e = _load("phase13e_extreme_orders.json")
+    j13f = _load("phase13f_high_dim.json")
+    j13g = _load("phase13g_native_perf.json")
+    j13i = _load("phase13i_benchmarks.json")
+
+    ml95 = next(r for r in j13b["mittag_leffler"] if abs(r["beta"] - 0.95) < 1e-6)
+    b05 = next(r for r in j13e["records"] if abs(r["beta"] - 0.05) < 1e-6)
+    d256 = next(r for r in j13f["dim_scaling"] if r["d"] == 256)
+    g5_100k = next(r for r in j13g["g5_multirate_race"] if r["config"] == "Duffing_100k_L3_tol1e10_M32")
+    b4 = next(r for r in j13g["batch_scaling"] if r["threads"] == 4)
+    duf1m = next(r for r in j13i["held_out_multirate"] if r["config"] == "Duffing_1M_L2_M16")
+    ext_fl1 = next(r for r in j13i["external_baselines_ml_b92"] if r["solver"] == "Jiang2017_FL1_NoIR_L2")
+    ext_mr = next(r for r in j13i["external_baselines_ml_b92"] if r["solver"] == "PhaseXIII_Multirate_L2_M16")
+    adj_p = j13c["adjoint_verification"]["rel_err_params"]
+    adj_z = j13c["adjoint_verification"]["rel_err_z0"]
+
+    add_claim("Table 10: Multirate Duffing 1M runtime (ms)", duf1m["multirate_ms"], RESULTS / "phase13i_benchmarks.json", "held_out_multirate[Duffing_1M_L2_M16].multirate_ms", "Direct read")
+    add_claim("Table 10: Multirate Duffing 1M speedup vs Hybrid+IR", duf1m["speedup"], RESULTS / "phase13i_benchmarks.json", "held_out_multirate[Duffing_1M_L2_M16].speedup", "hybrid_ms / multirate_ms")
+    add_claim("Table 10: Multirate Duffing 100k L3 M32 speedup", g5_100k["speedup"], RESULTS / "phase13g_native_perf.json", "g5_multirate_race[Duffing_100k_L3_tol1e10_M32].speedup", "hybrid_ms / multirate_ms")
+    add_claim("Table 10: Exact multirate discrete adjoint params err", adj_p, RESULTS / "phase13c_multirate.json", "adjoint_verification.rel_err_params", "Direct read")
+    add_claim("Table 10: Zero-copy 4-thread batch scaling", b4["p13_full_thread_speedup"], RESULTS / "phase13g_native_perf.json", "batch_scaling[threads=4].p13_full_thread_speedup", "t_1 / t_4")
+    add_claim("Table 10: High-dim d=256 Multirate L2 runtime (ms)", d256["multirate_l2_ms"], RESULTS / "phase13f_high_dim.json", "dim_scaling[d=256].multirate_l2_ms", "Direct read")
+
+    tex = []
+    tex.append(r"\begin{tabular}{llll}")
+    tex.append(r"\toprule")
+    tex.append(r"\textbf{Phase XIII Component} & \textbf{Baseline / Prior Phase} & \textbf{Phase XIII Result (Verified)} & \textbf{Gate / Finding} \\")
+    tex.append(r"\midrule")
+    tex.append(
+        f"XIII-B: Global Gr\\\"onwall ($\\beta=0.95$) & Cont. ML: $\\eta={fmt_f(ml95['effectivity_cont'],1)}\\times$ & "
+        f"Discrete: $\\eta={fmt_f(ml95['effectivity_disc'],1)}\\times$ (100\\% cov.) & G4 PASS (Lorenz $T_{{\\mathrm{{cert}}}}={fmt_f(j13b['lorenz_breakdown']['certified_window_amp_1e4_sec'],4)}$s) \\\\"
+    )
+    tex.append(
+        f"XIII-C: Multirate Adjoint & Direct float64 autograd & "
+        f"$\\theta$: ${fmt_sci(adj_p)}$, $z_0$: ${fmt_sci(adj_z)}$ & G1/G3 PASS ($<10^{{-8}}$ target) \\\\"
+    )
+    tex.append(
+        f"XIII-E: Low Order ($\\beta=0.05$) & Uniform: ${fmt_sci(b05['uniform_hybrid_int_err'])}$ & "
+        f"GeoStart: ${fmt_sci(b05['geo_startup_int_err'])}$ int. (${fmt_f(b05['uniform_hybrid_int_err']/b05['geo_startup_int_err'],1)}\\times$) & G2 MIXED ($\\beta=0.01$ fails) \\\\"
+    )
+    tex.append(
+        f"XIII-F: High-Dim ($d=256$) & Hybrid L2: ${fmt_f(d256['hybrid_l2_ms'],2)}$ ms & "
+        f"Multirate L2: ${fmt_f(d256['multirate_l2_ms'],2)}$ ms (${fmt_f(d256['multirate_speedup_vs_hybrid_l2'],2)}\\times$) & G7 PASS ($O(d^{{{fmt_f(j13f['scaling_exp_multirate_l2'],2)}}})$) \\\\"
+    )
+    tex.append(
+        f"XIII-G: Duffing $10^5$ ($L=3, M=32$) & Hybrid+IR: ${fmt_f(g5_100k['hybrid_ms'],2)}$ ms & "
+        f"Multirate: ${fmt_f(g5_100k['multirate_ms'],2)}$ ms (${fmt_f(g5_100k['speedup'],2)}\\times$) & G5 PASS ($\\text{{diff}}={fmt_sci(g5_100k['max_rel_diff'])}$) \\\\"
+    )
+    tex.append(
+        f"XIII-G: Zero-Copy Batch (4t) & P12 4t: ${fmt_f(b4['p12_from_vec2_full_ms'],1)}$ ms & "
+        f"P13 4t: ${fmt_f(b4['p13_zerocopy_full_ms'],1)}$ ms (${fmt_f(b4['p13_full_thread_speedup'],2)}\\times$ vs 1t) & G6 PASS (${fmt_f(b4['p13_full_vs_p12_speedup'],2)}\\times$ vs P12) \\\\"
+    )
+    tex.append(
+        f"XIII-H: External (ML $\\beta=0.92$) & Jiang FL1: ${fmt_f(ext_fl1['median_ms'],3)}$ ms (${fmt_sci(ext_fl1['max_interior_err'])}$) & "
+        f"Multirate+IR: ${fmt_f(ext_mr['median_ms'],3)}$ ms (${fmt_sci(ext_mr['max_interior_err'])}$) & G8 MIXED (no local real CSV) \\\\"
+    )
+    tex.append(
+        f"XIII-I: Duffing $10^6$ (held-out) & Hybrid+IR: ${fmt_f(duf1m['hybrid_ms'],2)}$ ms & "
+        f"Multirate: ${fmt_f(duf1m['multirate_ms'],2)}$ ms (${fmt_f(duf1m['speedup'],2)}\\times$, {fmt_f(1e6/(duf1m['multirate_ms']*1e-3)/1e6,2)}M st/s) & G5/G6/G10 PASS \\\\"
+    )
+    tex.append(r"\bottomrule")
+    tex.append(r"\end{tabular}")
+
+    (OUT / "table10.tex").write_text("\n".join(tex), encoding="utf-8")
+    print("=== TABLE 10 (Phase XIII Multirate & Global Certification) ===")
+    print("\n".join(tex))
+    print()
+
+
+# ============================================================================
 # MAIN
 # ============================================================================
 def main():
@@ -837,6 +917,7 @@ def main():
     generate_table7()
     generate_table8()
     generate_table9()
+    generate_table10()
 
     # Write claims manifest
     manifest_path = OUT / "claims_manifest.json"

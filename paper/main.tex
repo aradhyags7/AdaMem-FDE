@@ -964,6 +964,42 @@ Replacing hard discrete threshold switches with continuous \texttt{smooth\_gated
 \subsection{Acceptance Gates (G1--G8) and Honest Limitations}
 Evaluating eight pre-registered gates yields \textbf{6 PASS, 2 MIXED}: \textbf{G1} (math), \textbf{G3} (gradients), \textbf{G4} (local error certificate), \textbf{G6} (memory efficiency), \textbf{G7} (training robustness), and \textbf{G8} (reproducibility) \textbf{PASS}. \textbf{G2} (numerical) is \textbf{MIXED} because uniform-mesh stepping fails at extreme low order $\beta = 0.05$ (error $6.55$; graded meshes remain mandatory for $\beta \ll 0.1$). \textbf{G5} (computational advantage) is \textbf{MIXED} because while fixed Hybrid+IR dominates GL-4 and McLean Pure in both accuracy and runtime, dynamic online basis resizing (\texttt{PhaseXI\_Adapt\_Ind\_S16}) still trails fixed Hybrid+IR. Additionally, multi-threaded batching of $32 \times 20{,}000$ trajectories is memory-bandwidth and PyO3 copy bound ($1.15\times$ at $2$ threads, $0.79\times$ at $4$, $0.96\times$ at $8$, \Cref{fig:phase12_benchmarks}d).
 
+\section{Phase XIII: Globally Error-Controlled Multirate Fractional Computing}
+\label{sec:phase13}
+
+Building directly on the Phase XII Hybrid+IR architecture (\texttt{dec0669}), Phase XIII addresses global trajectory error certification, asynchronous multirate exponential memory updates, joint temporal--memory adaptation, extreme low-order robustness, high-dimensional scaling, GIL-free zero-copy native batching, and held-out external baseline evaluation (milestones XIII-A through XIII-L). All entries of \Cref{tab:phase13_results} are generated programmatically from \texttt{results/phase13*.json} via \texttt{scripts/generate\_paper\_tables.py}.
+
+\begin{table*}[t]
+\centering
+\caption{Summary of Phase XIII Multirate Adaptive Memory, Global Gr\"onwall Certification, External Baselines, and Gates (G1--G10).}
+\label{tab:phase13_results}
+\resizebox{\textwidth}{!}{%
+\input{generated_tables/table10}
+}
+\end{table*}
+
+\subsection{Asynchronous Multirate Memory and Exact Discrete Adjoint (XIII-C, XIII-G)}
+Because slow exponential modes ($\lambda_k H \ll 1$, macro-step $H = M h$) still accumulate forcing integrals, naive mode-holding fails ($7.10 \times 10^{-3}\text{--}1.30 \times 10^{-1}$ error on Mittag-Leffler at $T=20$). Instead, \emph{aggregated-forcing exponential propagation} (implemented in \texttt{core/soe/multirate\_soe.py} and zero-allocation pure Rust \texttt{rust/adamem-core/src/multirate\_soe.rs}) accumulates three $\mathcal{O}(d)$ piecewise-linear forcing moments $(F_0, F_1, F_2)$ on every microstep, flushes all $K_{\mathrm{slow}}$ modes only once every $M$ microsteps via
+\begin{equation}
+    m_k(t_n + H) = e^{-\lambda_k H} m_k(t_n) + F_0(H) - \lambda_k F_1(H) + \tfrac{1}{2}\lambda_k^2 F_2(H) + \mathcal{O}((\lambda_k H)^3),
+\end{equation}
+and reconstructs the entire slow-mode and infrared contribution at intermediate microsteps in $\mathcal{O}(d)$ scalar operations via anchored moments $(A_0, \dots, A_3)$ and $(W_0, W_1, W_2)$. On Mittag-Leffler ($T=20, N=2{,}000, K=33$), this eliminates $73.4\%\text{--}73.9\%$ of all exponential mode updates with $1.000\times\text{--}1.014\times$ error ratio versus single-rate Hybrid+IR, while its hand-derived reverse-mode discrete adjoint matches \texttt{float64} PyTorch autograd to $1.007 \times 10^{-16}$ (parameters) and $3.068 \times 10^{-17}$ ($z_0$).
+
+In identical release-compiled Rust, multirate Hybrid+IR exceeds the pre-registered $1.25\times$ Gate G5 speedup threshold on every tight-tolerance and held-out benchmark (\Cref{fig:phase13_benchmarks}b): $2.17\times\text{--}2.74\times$ on Duffing $N=10^5$, $2.65\times$ on stiff Van der Pol $N=20{,}000$, $2.06\times$ on $24$-dimensional coupled ring, $1.93\times$ on chaotic Lorenz ($\beta=0.99$), and \textbf{$2.31\times$ on held-out Duffing $N=1{,}000{,}000$ ($87.64$~ms, $11.41$M steps/s, $896$~B working memory)}. Replacing \texttt{PyArray2::from\_vec2} with pre-allocated \texttt{PyArray2::zeros} inside \texttt{py.allow\_threads(...)} restores parallel scaling to $3.19\times$ at $4$ threads ($87.2$~ms $\to 16.2$~ms, $5.38\times$ faster than Phase XII $1$-thread).
+
+\subsection{Global Gr\"onwall Certification, Joint Adaptation, Extreme Orders, and Scaling (XIII-B, D, E, F, H)}
+Under Lipschitz continuity, discrete nonuniform Volterra Gr\"onwall recursion (\texttt{core/controllers/global\_cert.py}) achieves $100\%$ Mittag-Leffler coverage ($1.9\times\text{--}2.5\times$ tighter than the continuous Henry--Ye--Gao--Ding Mittag-Leffler bound) and $99.8\%$ coverage on Duffing while honestly bounding chaotic Lorenz certification to $T_{\mathrm{cert}} = 0.2483$~s. Combining transactional step-doubling with multirate memory in a $6$-way ablation cuts mode updates $6.86\times$ ($33{,}728 \to 4{,}920$) with verified bit-exact step rollback. For low orders $\beta \in [0.05, 0.25)$, a geometric-startup grid ($t_1 = 10^{-12}$) eliminates power-graded IEEE-754 underflow and reduces interior error $16.3\times\text{--}33.3\times$ versus uniform Hybrid+IR, though $\beta = 0.01$ still fails ($0.853$) because the initial drop occurs below $t = 10^{-12}$. Up to $d = 256$, Multirate L2 scales linearly as $\mathcal{O}(d^{1.03})$ ($17.96$~ms vs.\ $33.24$~ms Hybrid L2, $1.85\times$ faster). Against external baselines inside the same release Rust binary on held-out Mittag-Leffler ($\beta=0.92, N=1{,}000$, \Cref{fig:phase13_benchmarks}a), Multirate Hybrid+IR ($0.050$~ms, $1.977 \times 10^{-5}$) outperforms Diethelm (2002) ABM ($36.642$~ms, $733\times$ slower), McLean (2018) Pure SOE ($2.643 \times 10^{-3}$), and Jiang et al.\ (2017) FL1 without IR mode ($0.143$~ms, $2.419 \times 10^{-3}$).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/phase13i_benchmarks.png}
+\caption{\textbf{Phase XIII External Baselines and Held-Out Gate G5 Validation.} (a) Accuracy-runtime comparison on held-out Mittag-Leffler ($\beta=0.92, N=1{,}000$) inside identical release Rust. (b) Held-out unseen multirate speedup versus Phase XII fixed Hybrid+IR ($4/4$ exceed the $1.25\times$ Gate G5 target).}
+\label{fig:phase13_benchmarks}
+\end{figure*}
+
+\subsection{Acceptance Gates (G1--G10) and Solver Selection}
+Phase XIII achieves \textbf{8 PASS, 2 MIXED, 0 FAIL}: \textbf{G1} (math), \textbf{G3} (gradients), \textbf{G4} (global Gr\"onwall), \textbf{G5} (adaptive multirate speedup $\ge 1.25\times$), \textbf{G6} (actual memory / zero-copy batching), \textbf{G7} (high-dim $d=256$), \textbf{G9} (reproducibility), and \textbf{G10} (non-clairvoyant \texttt{auto\_selector.py}) \textbf{PASS}. \textbf{G2} is \textbf{MIXED} ($\beta \le 0.025$ requires analytical $\tau = t^\beta$ reformulation) and \textbf{G8} is \textbf{MIXED} (no public real-world relaxation CSV is bundled locally; no synthetic data was substituted as real-world evidence).
+
 \section{Discussion, Limitations, \& Broader Impacts}
 \label{sec:discussion}
 
@@ -993,7 +1029,7 @@ By overcoming the quadratic computational barrier of non-Markovian continuous-de
 \section{Conclusion}
 \label{sec:conclusion}
 
-In this paper, we introduced \textbf{AdaMem-FDE}, an error-adaptive dynamic memory framework for Neural Fractional Differential Equations coupling dyadic SOE quadrature, ETD-RK2 stepping, finite-horizon Cauchy-Gram memory projection ($R_\sigma^{(t_j)} = H^{(t_j)}(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I)^{-1}$), and the Adjoint Transpose Jump condition ($a_m^- = R^T a_m^+$). Across synthetic neural benchmarks, restoring $R^T$ cuts gradient error by $40.7\times$ ($69.2\%$ to $1.70\%$), graded meshes quench initial singularities at $r=(2-\beta)/\beta$ for up to $117.5\times$ error reduction at $\beta=0.50$, and vector digamma sensitivities handle incommensurate orders $\vec{\beta} \in (0, 1)^d$. Crucially, our Phase XI audit rigorously separates mathematical validity from overclaimed performance: (i) conditioned on fixed schedules, exact discrete ETD-RK2 adjoints match PyTorch autograd to $10^{-11}\text{--}10^{-8}$; (ii) independent shadow monitoring cuts estimator underestimation from $45.5\%$ to $13.7\%$ for local SOE tolerance control; (iii) working state memory is $\mathcal{O}(d K_{\max})$ whereas full trajectories are $\mathcal{O}(Nd)$ and backward adjoint replay is $\mathcal{O}(NBd\bar{K})$; and (iv) in native Rust benchmarks, accuracy-matched Fixed SOE outpaces Adaptive SOE in runtime while MLP VJPs govern end-to-end neural training speed. The complete codebase, Rust engine, 14 Rust tests, 77 Python tests, and data-integrity pipelines are archived for reproducibility.
+In this paper, we introduced \textbf{AdaMem-FDE}, an error-adaptive dynamic memory framework for Neural Fractional Differential Equations coupling dyadic SOE quadrature, ETD-RK2 stepping, finite-horizon Cauchy-Gram memory projection ($R_\sigma^{(t_j)} = H^{(t_j)}(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I)^{-1}$), and the Adjoint Transpose Jump condition ($a_m^- = R^T a_m^+$). Across synthetic neural benchmarks, restoring $R^T$ cuts gradient error by $40.7\times$ ($69.2\%$ to $1.70\%$), graded meshes quench initial singularities at $r=(2-\beta)/\beta$ for up to $117.5\times$ error reduction at $\beta=0.50$, and vector digamma sensitivities handle incommensurate orders $\vec{\beta} \in (0, 1)^d$. Crucially, our Phase XI audit rigorously separates mathematical validity from overclaimed performance: (i) conditioned on fixed schedules, exact discrete ETD-RK2 adjoints match PyTorch autograd to $10^{-11}\text{--}10^{-8}$; (ii) independent shadow monitoring cuts estimator underestimation from $45.5\%$ to $13.7\%$ for local SOE tolerance control; (iii) working state memory is $\mathcal{O}(d K_{\max})$ whereas full trajectories are $\mathcal{O}(Nd)$ and backward adjoint replay is $\mathcal{O}(NBd\bar{K})$; and (iv) in native Rust benchmarks, accuracy-matched Fixed SOE outpaces Adaptive SOE in runtime while MLP VJPs govern end-to-end neural training speed. The complete codebase, Rust engine, 16 Rust tests, 82 Python tests, and data-integrity pipelines are archived for reproducibility.
 
 % ============================================================================
 % REFERENCES

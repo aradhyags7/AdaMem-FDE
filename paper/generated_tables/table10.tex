@@ -1,0 +1,14 @@
+\begin{tabular}{llll}
+\toprule
+\textbf{Phase XIII Component} & \textbf{Baseline / Prior Phase} & \textbf{Phase XIII Result (Verified)} & \textbf{Gate / Finding} \\
+\midrule
+XIII-B: Global Gr\"onwall ($\beta=0.95$) & Cont. ML: $\eta=77.9\times$ & Discrete: $\eta=40.9\times$ (100\% cov.) & G4 PASS (Lorenz $T_{\mathrm{cert}}=0.2483$s) \\
+XIII-C: Multirate Adjoint & Direct float64 autograd & $\theta$: $1.007 \times 10^{-16}$, $z_0$: $3.068 \times 10^{-17}$ & G1/G3 PASS ($<10^{-8}$ target) \\
+XIII-E: Low Order ($\beta=0.05$) & Uniform: $3.431 \times 10^{-4}$ & GeoStart: $2.106 \times 10^{-5}$ int. ($16.3\times$) & G2 MIXED ($\beta=0.01$ fails) \\
+XIII-F: High-Dim ($d=256$) & Hybrid L2: $33.24$ ms & Multirate L2: $17.96$ ms ($1.85\times$) & G7 PASS ($O(d^{1.03})$) \\
+XIII-G: Duffing $10^5$ ($L=3, M=32$) & Hybrid+IR: $27.59$ ms & Multirate: $10.06$ ms ($2.74\times$) & G5 PASS ($\text{diff}=2.109 \times 10^{-7}$) \\
+XIII-G: Zero-Copy Batch (4t) & P12 4t: $32.8$ ms & P13 4t: $16.2$ ms ($3.19\times$ vs 1t) & G6 PASS ($2.03\times$ vs P12) \\
+XIII-H: External (ML $\beta=0.92$) & Jiang FL1: $0.143$ ms ($2.419 \times 10^{-3}$) & Multirate+IR: $0.050$ ms ($1.977 \times 10^{-5}$) & G8 MIXED (no local real CSV) \\
+XIII-I: Duffing $10^6$ (held-out) & Hybrid+IR: $202.05$ ms & Multirate: $87.64$ ms ($2.31\times$, 11.41M st/s) & G5/G6/G10 PASS \\
+\bottomrule
+\end{tabular}

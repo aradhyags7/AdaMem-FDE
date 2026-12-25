@@ -3,7 +3,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue?logo=python&logoColor=white" alt="Python Version" />
   <img src="https://img.shields.io/badge/PyTorch-2.2%2B-ee4c2c?logo=pytorch&logoColor=white" alt="PyTorch Version" />
-  <img src="https://img.shields.io/badge/Tests-77%20Python%20%7C%2014%20Rust%20Passing-brightgreen?logo=pytest&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-82%20Python%20%7C%2016%20Rust%20Passing-brightgreen?logo=pytest&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Status-Research%20Grade%20%7C%20Ready%20for%20Review-purple" alt="Status" />
   <img src="https://img.shields.io/badge/License-MIT-yellow" alt="License" />
   <img src="https://img.shields.io/badge/Code%20Style-Black%20%7C%20Flake8-black" alt="Code Style" />

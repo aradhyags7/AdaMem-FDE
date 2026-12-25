@@ -257,3 +257,23 @@ All Phase XII cells in `paper/generated_tables/table9.tex` and `paper/generated_
 | XII-K: Chaotic Lorenz (`beta=0.99`) | `results/phase12k_benchmarks.json` | Short err `3.183e-02` (`1,439x` < GL-4), energy rel err `2.781e-05` | **G2 PASS** |
 
 **Test Suite Totals Verified:** `14/14` pure-Rust (`adamem-core`) tests passing; `77/77` Python (`pytest`) tests passing.
+
+
+---
+
+## 6. Phase XIII Multirate Adaptive Memory & Acceptance Gates (Table 10)
+
+All Phase XIII cells in `paper/generated_tables/table10.tex` and `paper/generated_tables/claims_manifest.json` (**230 total verified claims**) are generated directly from `results/phase13*.json`:
+
+| Milestone | Source JSON | Key Verified Metric | Gate |
+| :--- | :--- | :--- | :--- |
+| XIII-B: Global Grönwall (`beta=0.95`) | `results/phase13b_global_cert.json` | Discrete `eta=40.9x` (`100%` cov.) vs cont. `77.9x`; Lorenz `T_cert=0.2483s` | **G4 PASS** |
+| XIII-C: Multirate Adjoint | `results/phase13c_multirate.json` | Params `1.007e-16`, `z0=3.068e-17` vs `float64` autograd | **G1/G3 PASS** |
+| XIII-E: Low Order (`beta=0.05`) | `results/phase13e_extreme_orders.json` | `GeoStart` int. `2.11e-05` (`16.3x` vs uniform); `beta=0.01` fails (`0.853`) | **G2 MIXED** |
+| XIII-F: High-Dim (`d=256`) | `results/phase13f_high_dim.json` | Multirate L2 `17.96 ms` (`1.85x` vs Hybrid L2, `O(d^1.03)`) | **G7 PASS** |
+| XIII-G: Duffing `10^5` (`L3, M=32`) | `results/phase13g_native_perf.json` | `10.06 ms` (`2.74x` vs Hybrid+IR `27.59 ms`, diff `2.11e-07`) | **G5 PASS** |
+| XIII-G: Zero-Copy Batch (`4t`) | `results/phase13g_native_perf.json` | `16.2 ms` (`3.19x` vs 1t, `2.03x` vs P12 4t, `5.38x` vs P12 1t) | **G6 PASS** |
+| XIII-H: External (`ML beta=0.92`) | `results/phase13i_benchmarks.json` | `0.050 ms`, `1.977e-05` (`2.86x` faster & `122x` < Jiang FL1); no local real CSV | **G8 MIXED** |
+| XIII-I: Duffing `10^6` (held-out) | `results/phase13i_benchmarks.json` | `87.64 ms` (`2.31x` vs Hybrid+IR, `11.41M steps/s`, `896 B` work mem) | **G5/G6/G10 PASS** |
+
+**Test Suite Totals Verified:** `16/16` pure-Rust (`adamem-core`) tests passing; `82/82` Python (`pytest`) tests passing.

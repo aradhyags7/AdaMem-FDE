@@ -1569,5 +1569,47 @@
     "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12g_schedule_stable.json",
     "source_field": "strategies.smooth_gated.beta_abs_err",
     "computation": "Direct read"
+  },
+  {
+    "claim": "Table 10: Multirate Duffing 1M runtime (ms)",
+    "value": 87.64099999984865,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase13i_benchmarks.json",
+    "source_field": "held_out_multirate[Duffing_1M_L2_M16].multirate_ms",
+    "computation": "Direct read"
+  },
+  {
+    "claim": "Table 10: Multirate Duffing 1M speedup vs Hybrid+IR",
+    "value": 2.305425542845437,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase13i_benchmarks.json",
+    "source_field": "held_out_multirate[Duffing_1M_L2_M16].speedup",
+    "computation": "hybrid_ms / multirate_ms"
+  },
+  {
+    "claim": "Table 10: Multirate Duffing 100k L3 M32 speedup",
+    "value": 2.7411742495492826,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase13g_native_perf.json",
+    "source_field": "g5_multirate_race[Duffing_100k_L3_tol1e10_M32].speedup",
+    "computation": "hybrid_ms / multirate_ms"
+  },
+  {
+    "claim": "Table 10: Exact multirate discrete adjoint params err",
+    "value": 1.007219901251629e-16,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase13c_multirate.json",
+    "source_field": "adjoint_verification.rel_err_params",
+    "computation": "Direct read"
+  },
+  {
+    "claim": "Table 10: Zero-copy 4-thread batch scaling",
+    "value": 3.1869922720322483,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase13g_native_perf.json",
+    "source_field": "batch_scaling[threads=4].p13_full_thread_speedup",
+    "computation": "t_1 / t_4"
+  },
+  {
+    "claim": "Table 10: High-dim d=256 Multirate L2 runtime (ms)",
+    "value": 17.963700000109384,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase13f_high_dim.json",
+    "source_field": "dim_scaling[d=256].multirate_l2_ms",
+    "computation": "Direct read"
   }
 ]
