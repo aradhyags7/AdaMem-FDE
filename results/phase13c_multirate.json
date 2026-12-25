@@ -1,0 +1,79 @@
+{
+  "baseline_single_rate": {
+    "K": 33,
+    "err": 3.2366548179729726e-05,
+    "mode_updates": 65736
+  },
+  "multirate_sweep": [
+    {
+      "macro_M": 2,
+      "K_total": 33,
+      "K_fast": 5,
+      "K_slow": 28,
+      "grouped_hold_err": 0.007096973055098377,
+      "agg_forcing_err": 3.252008775800341e-05,
+      "err_vs_single_rate_ratio": 1.0047437736462068,
+      "mode_update_ratio": 0.5757575757575758,
+      "max_lam_H_slow": 0.05839576734947676,
+      "est_trunc_err_slow": 3.318890000216408e-05
+    },
+    {
+      "macro_M": 4,
+      "K_total": 33,
+      "K_fast": 6,
+      "K_slow": 27,
+      "grouped_hold_err": 0.01966474784570571,
+      "agg_forcing_err": 3.2447092063625504e-05,
+      "err_vs_single_rate_ratio": 1.0024884916194499,
+      "mode_update_ratio": 0.38636363636363635,
+      "max_lam_H_slow": 0.04662904273775155,
+      "est_trunc_err_slow": 1.689733634764373e-05
+    },
+    {
+      "macro_M": 8,
+      "K_total": 33,
+      "K_fast": 6,
+      "K_slow": 27,
+      "grouped_hold_err": 0.04917608180556465,
+      "agg_forcing_err": 3.2834674421611254e-05,
+      "err_vs_single_rate_ratio": 1.0144632736021786,
+      "mode_update_ratio": 0.2840909090909091,
+      "max_lam_H_slow": 0.0932580854755031,
+      "est_trunc_err_slow": 0.00013517869078114985
+    },
+    {
+      "macro_M": 16,
+      "K_total": 33,
+      "K_fast": 7,
+      "K_slow": 26,
+      "grouped_hold_err": 0.092253383800186,
+      "agg_forcing_err": 3.249888537260048e-05,
+      "err_vs_single_rate_ratio": 1.0040887026981036,
+      "mode_update_ratio": 0.26116587562370697,
+      "max_lam_H_slow": 0.07446661719938971,
+      "est_trunc_err_slow": 6.882300422774645e-05
+    },
+    {
+      "macro_M": 32,
+      "K_total": 33,
+      "K_fast": 8,
+      "K_slow": 25,
+      "grouped_hold_err": 0.13025354328894034,
+      "agg_forcing_err": 3.237343418893701e-05,
+      "err_vs_single_rate_ratio": 1.0002127508058334,
+      "mode_update_ratio": 0.2660034075696726,
+      "max_lam_H_slow": 0.059461622537566115,
+      "est_trunc_err_slow": 3.503959006823659e-05
+    }
+  ],
+  "adjoint_verification": {
+    "N": 48,
+    "d": 3,
+    "B": 4,
+    "macro_M": 4,
+    "K_fast": 4,
+    "K_slow": 6,
+    "rel_err_params": 1.007219901251629e-16,
+    "rel_err_z0": 3.0684826795713224e-17
+  }
+}
