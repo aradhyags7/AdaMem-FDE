@@ -305,9 +305,10 @@ class AdaMemAdjointFunction(torch.autograd.Function):
             bar_F_curr = bar_F_curr_corr + dt_n * torch.sum(p1 * bar_m_pred, dim=-1)
 
             # 6. Exact discrete beta sensitivity through (gamma_factor, w, E, p1, p2, R)
+            # Run SOE quadrature and Cauchy-Gram solve in float64 to avoid float32 conditioning blowup
             if is_beta_tensor:
                 with torch.enable_grad():
-                    beta_loc = beta_tensor.detach().to(dtype=dtype, device=device).requires_grad_(True)
+                    beta_loc = beta_tensor.detach().to(dtype=torch.float64, device=device).requires_grad_(True)
                     l_loc, w_loc = _differentiable_dyadic_soe(beta_loc, dt_min, T_horizon, tol, k_step)
                     gf_loc = torch.exp(-torch.lgamma(beta_loc))
                     E_loc, p1_loc, p2_loc = _compute_etd_ops(l_loc, dt_n)
@@ -317,24 +318,25 @@ class AdaMemAdjointFunction(torch.autograd.Function):
                         R_loc = _differentiable_finite_horizon_projection(
                             l_old_loc, l_loc, horizon=max(ev.t, dt_min), regularization=1e-10
                         )
-                        m_in_loc = torch.matmul(m_before.detach(), R_loc.T)
+                        m_in_loc = torch.matmul(m_before.detach().to(torch.float64), R_loc.T)
                     else:
-                        m_in_loc = m_plus_n.detach()
-                    F_c_det = f_func(z_traj[n].detach(), t_curr).detach().unsqueeze(-1)
-                    F_p_det = f_func(z_pred.detach(), t_next).detach().unsqueeze(-1)
+                        m_in_loc = m_plus_n.detach().to(torch.float64)
+                    F_c_det = f_func(z_traj[n].detach(), t_curr).detach().to(torch.float64).unsqueeze(-1)
+                    F_p_det = f_func(z_pred.detach(), t_next).detach().to(torch.float64).unsqueeze(-1)
+                    z0_64 = z0.detach().to(torch.float64)
                     m_p_loc = E_loc * m_in_loc + dt_n * (p1_loc * F_c_det)
-                    z_p_loc = z0.detach() + gf_loc * torch.sum(m_p_loc * w_loc, dim=-1)
+                    z_p_loc = z0_64 + gf_loc * torch.sum(m_p_loc * w_loc, dim=-1)
                     m_n_loc = m_p_loc + dt_n * (p2_loc * (F_p_det - F_c_det))
-                    z_n_loc = z0.detach() + gf_loc * torch.sum(m_n_loc * w_loc, dim=-1)
+                    z_n_loc = z0_64 + gf_loc * torch.sum(m_n_loc * w_loc, dim=-1)
 
                     scalar_surr = (
-                        torch.sum(bar_z_next * z_n_loc)
-                        + torch.sum(bar_m_in * m_n_loc)
-                        + torch.sum(bar_z_pred * z_p_loc)
+                        torch.sum(bar_z_next.to(torch.float64) * z_n_loc)
+                        + torch.sum(bar_m_in.to(torch.float64) * m_n_loc)
+                        + torch.sum(bar_z_pred.to(torch.float64) * z_p_loc)
                     )
                     gb_step = torch.autograd.grad(scalar_surr, beta_loc, allow_unused=True)[0]
                     if gb_step is not None:
-                        grad_beta = grad_beta + gb_step
+                        grad_beta = grad_beta + gb_step.to(dtype=dtype)
 
             # 7. F_curr = f(z_n, t_n)
             z_n_req = z_traj[n].detach().requires_grad_(True)
