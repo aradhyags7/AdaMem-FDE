@@ -267,7 +267,8 @@ class IncommensurateAdaMemAdjointFunction(torch.autograd.Function):
             grad_beta = grad_beta + (dL_dz_N * dz_dbeta_N)
 
         # Adjoint memory state a_m has shape (..., d, K)
-        coupling_coeff = (gammas.unsqueeze(-1) * weights).unsqueeze(0)  # (1, d, K)
+        # (d, K) broadcasts directly against (..., d, 1) for both 1D (d,) and batched (..., d) inputs
+        coupling_coeff = gammas.unsqueeze(-1) * weights  # (d, K)
         a_m = coupling_coeff * dL_dz_N.unsqueeze(-1)
 
         # Backward integration from N-1 down to 0

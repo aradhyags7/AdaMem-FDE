@@ -110,7 +110,6 @@ def test_van_der_pol_stiff_gradient_comparison():
     err_prop = abs(g_prop - g_fd) / abs(g_fd)
     err_naive = abs(g_naive - g_fd) / abs(g_fd)
 
-    # Continuous adjoint has ~23-31% O(dt)/RK2 mismatch (audited in Phase XI-B),
-    # while naive truncation incurs ~88% error.
-    assert err_prop < 0.35
-    assert err_naive > err_prop * 2.0
+    # Exact discrete adjoint recovers FD gradient tightly (vs ~88% error without R^T)
+    assert err_prop < 1e-4
+    assert err_naive > 0.50

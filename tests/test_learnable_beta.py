@@ -96,7 +96,8 @@ def test_learnable_beta_convergence_synthetic():
         K_max=24,
     )
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.08)
+    # lr=0.05 avoids Adam momentum overshoot under exact discrete ETD-RK2 gradients
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.05)
 
     initial_loss = None
     final_loss = None
