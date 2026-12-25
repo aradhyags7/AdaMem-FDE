@@ -1373,5 +1373,145 @@
     "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase10_incommensurate_multi_order.json",
     "source_field": "computed: commensurate/final_loss",
     "computation": "7.2034e-02 / 4.1112e-05 = 1752.1"
+  },
+  {
+    "claim": "XI-A: 4->8 paper error (%)",
+    "value": 111.30985271606275,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11a_projection_audit.json",
+    "source_field": "transitions[0].operators.paper_unreg.mean_state_rel_err",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-A: 4->8 legacy inf error (%)",
+    "value": 79.97762354793278,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11a_projection_audit.json",
+    "source_field": "transitions[0].operators.impl_inf_sigma_1e8.mean_state_rel_err",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-A: 4->8 finite-t rel 1e-10 error (%)",
+    "value": 2.982162024607976,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11a_projection_audit.json",
+    "source_field": "transitions[0].operators.fin_t_rel_1e10.mean_state_rel_err",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-A: 32->8->32 irreversibility",
+    "value": 0.008786639934466007,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11a_projection_audit.json",
+    "source_field": "irreversibility_32_8_32_pulse",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-B: VDP exact discrete rel err",
+    "value": 3.380729608504074e-09,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11b_discrete_adjoint.json",
+    "source_field": "vdp_stiff.err_exact_discrete_vs_autograd",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-B: VDP continuous rel err (%)",
+    "value": 30.753266508278536,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11b_discrete_adjoint.json",
+    "source_field": "vdp_stiff.err_existing_continuous_vs_autograd",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-B: 5-seed NN max discrete rel err",
+    "value": 5.83900724365224e-11,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11b_discrete_adjoint.json",
+    "source_field": "neural_duffing_5seeds[*].err_exact_discrete",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-B: Scalar beta exact discrete rel err",
+    "value": 9.459751552003606e-08,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11b_discrete_adjoint.json",
+    "source_field": "scalar_beta.err_exact_discrete_vs_autograd",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-C: Legacy underestimation freq (%)",
+    "value": 45.46556583091218,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11c_error_estimator.json",
+    "source_field": "summary_by_mode.projected_legacy.mean_underestimation_freq",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-C: Independent underestimation freq (%)",
+    "value": 13.72226040339623,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11c_error_estimator.json",
+    "source_field": "summary_by_mode.independent_shadow.mean_underestimation_freq",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-C: Responsive violation freq (%)",
+    "value": 13.671438927737542,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11c_error_estimator.json",
+    "source_field": "summary_by_mode.independent_responsive.mean_tolerance_violation_freq",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-D: Fixed K=64 Duffing 100k ms",
+    "value": 22.094600019045174,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11d_rust_pareto.json",
+    "source_field": "benchmarks_n100000.Duffing.FixedSOE.K64.median_sec",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-D: Adapt FastStride16 tol=1e-4 100k ms",
+    "value": 27.06600003875792,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11d_rust_pareto.json",
+    "source_field": "benchmarks_n100000.Duffing.Adaptive_FastStride16.median_sec",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-D: Adapt Projected tol=1e-4 100k ms",
+    "value": 31.79349994752556,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11d_rust_pareto.json",
+    "source_field": "benchmarks_n100000.Duffing.Adaptive_Projected.median_sec",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-E: FullHistory slope",
+    "value": 2.0264922224491952,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11e_complexity.json",
+    "source_field": "complexity_summary.empirical_time_exponents_N.full_history",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-E: Adapt Stride16 slope",
+    "value": 0.8852697143275954,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11e_complexity.json",
+    "source_field": "complexity_summary.empirical_time_exponents_N.adaptive_stride16",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-E: Forward tensor storage ratio H=128 N=400",
+    "value": 41.15072444977472,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11e_complexity.json",
+    "source_field": "training_memory_tracemalloc.H128_N400",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-F: NN Autograd K=32 step ms",
+    "value": 127.7535166979457,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11f_neural_training.json",
+    "source_field": "task1_duffing_neural_training.DirectAutograd_FixedK32.step_ms_median",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-F: NN Discrete Adjoint step ms",
+    "value": 273.255250028645,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11f_neural_training.json",
+    "source_field": "task1_duffing_neural_training.Adaptive_DiscreteAdjoint.step_ms_median",
+    "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "XI-F: Rust dyadic_generate speedup",
+    "value": 93.01444597311885,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11f_neural_training.json",
+    "source_field": "task3_rust_boundary_breakdown.soe_setup_rust_speedup",
+    "computation": "Direct read/unit-scaled"
   }
 ]

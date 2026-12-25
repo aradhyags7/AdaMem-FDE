@@ -1,0 +1,12 @@
+\begin{tabular}{llll}
+\toprule
+\textbf{Phase XI Sub-Audit} & \textbf{Legacy / Unoptimized Baseline} & \textbf{Remediated / Verified Result} & \textbf{Core Scientific Conclusion} \\
+\midrule
+XI-A: Projection ($4 \to 8$) & $80.0\%$ ($L_2[0,\infty)$), $111.3\%$ ($(G^+)^{-1}C$) & $2.98\%$ ($L_2[0,t_j], \sigma_{\mathrm{rel}}=10^{-10}$) & Finite-horizon Gram cuts error $27\times$; prune-expand irreversible ($8.79\times 10^{-3}$) \\
+XI-B: Stiff VDP Adjoint & $30.75\%$ (continuous Euler) & $3.381 \times 10^{-9}$ (exact discrete, vs autograd) & Discrete ETD-RK2 matches autograd ($\le 5.839 \times 10^{-11}$ across 5 seeds) \\
+XI-C: Error Estimator & $45.5\%$ underest., $\eta\in[0.45,5.19]$ & $13.7\%$ underest., $\eta\in[0.98,1.54]$ & Independent shadow cuts underestimation $3.3\times$; $\epsilon_{\mathrm{tol}}$ is local only \\
+XI-D: Rust $10^5$ Duffing & Fixed $K=64$: $22.09$ ms ($7.01\times 10^{-5}$) & Stride16: $27.07$ ms ($0.82\times$) & Negative result: matched Fixed SOE outperforms Adaptive in Rust \\
+XI-E: Scaling \& Storage & $O(N^{2.03})$ ABM; $19836.6$ KB autograd & $O(N^{0.89})$ SOE; $482.0$ KB ($41.2\times$ less) & Working memory $O(dK)$ vs $O(Nd)$ trajectory \& $O(NBd\bar{K})$ replay \\
+XI-F: Neural Training & Fixed $K=32$: $127.8$ ms, $\beta=0.6962$ & Discrete Adj: $273.3$ ms ($4.1\times$ less mem), $\beta=0.5393$ & MLP VJP dominates CPU ($38\text{--}46\%$); schedule cliffs trap free $\beta$ \\
+\bottomrule
+\end{tabular}

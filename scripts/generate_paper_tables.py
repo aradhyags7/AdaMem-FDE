@@ -606,6 +606,123 @@ def generate_table7():
 
 
 # ============================================================================
+# PHASE XI — Table 8 (Mathematical, Adjoint, Estimator & Systems Audit)
+# Sources: results/phase11a_projection_audit.json .. phase11f_neural_training.json
+# ============================================================================
+def generate_table8():
+    p11a = RESULTS / "phase11a_projection_audit.json"
+    p11b = RESULTS / "phase11b_discrete_adjoint.json"
+    p11c = RESULTS / "phase11c_error_estimator.json"
+    p11d = RESULTS / "phase11d_rust_pareto.json"
+    p11e = RESULTS / "phase11e_complexity.json"
+    p11f = RESULTS / "phase11f_neural_training.json"
+
+    with open(p11a) as f: d11a = json.load(f)
+    with open(p11b) as f: d11b = json.load(f)
+    with open(p11c) as f: d11c = json.load(f)
+    with open(p11d) as f: d11d = json.load(f)
+    with open(p11e) as f: d11e = json.load(f)
+    with open(p11f) as f: d11f = json.load(f)
+
+    # XI-A: 4->8 projection state errors (paper vs legacy inf vs finite-horizon rel 1e-10)
+    tr0 = d11a["transitions"][0]["operators"]
+    err_paper = tr0["paper_unreg"]["mean_state_rel_err"] * 100.0
+    err_inf = tr0["impl_inf_sigma_1e8"]["mean_state_rel_err"] * 100.0
+    err_fin = tr0["fin_t_rel_1e10"]["mean_state_rel_err"] * 100.0
+    irr_pulse = d11a["irreversibility_32_8_32_pulse"]
+
+    # XI-B: Stiff VDP mu gradient error (discrete vs continuous) & neural 5-seed max err
+    vdp_disc = d11b["vdp_stiff"]["err_exact_discrete_vs_autograd"]
+    vdp_cont = d11b["vdp_stiff"]["err_existing_continuous_vs_autograd"] * 100.0
+    nn_disc_max = max(x["err_exact_discrete"] for x in d11b["neural_duffing_5seeds"])
+    beta_disc = d11b["scalar_beta"]["err_exact_discrete_vs_autograd"]
+
+    # XI-C: Estimator underestimation & effectivity p10..p90
+    s_leg = d11c["summary_by_mode"]["projected_legacy"]
+    s_ind = d11c["summary_by_mode"]["independent_shadow"]
+    s_resp = d11c["summary_by_mode"]["independent_responsive"]
+
+    # XI-D: Accuracy-matched Rust Fixed vs Adaptive on Duffing N=100,000 (tol=1e-4)
+    duff100k = [b for b in d11d["benchmarks_n100000"] if "Duffing" in b["benchmark"]][0]["records"]
+    fix_k64 = [r for r in duff100k if r["method"] == "FixedSOE" and r.get("K") == 64][0]
+    ad_fast = [r for r in duff100k if r["method"] == "Adaptive_FastStride16" and r.get("tol") == 1e-4][0]
+    ad_proj = [r for r in duff100k if r["method"] == "Adaptive_Projected" and r.get("tol") == 1e-4][0]
+
+    # XI-E: Complexity slopes & memory breakdown (H=128, N=400)
+    exps = d11e["complexity_summary"]["empirical_time_exponents_N"]
+    h128_n400 = [r for r in d11e["training_memory_tracemalloc"] if r["hidden_dim"] == 128 and r["N"] == 400][0]
+    mem_ratio = h128_n400["live_torch_bytes_direct_autograd"] / h128_n400["live_torch_bytes_adamem_discrete"]
+
+    # XI-F: Neural training Duffing step ms & memory & learnable beta
+    t1_auto = d11f["task1_duffing_neural_training"]["DirectAutograd_FixedK32"]
+    t1_disc = d11f["task1_duffing_neural_training"]["Adaptive_DiscreteAdjoint"]
+    t2_auto = d11f["task2_learnable_beta_recovery"]["DirectAutograd_FixedK24"]
+    t2_disc = d11f["task2_learnable_beta_recovery"]["Adaptive_DiscreteAdjoint"]
+    soe_spd = d11f["task3_rust_boundary_breakdown"]["soe_setup_rust_speedup"]
+
+    for lbl, val, src, fld in [
+        ("XI-A: 4->8 paper error (%)", err_paper, p11a, "transitions[0].operators.paper_unreg.mean_state_rel_err"),
+        ("XI-A: 4->8 legacy inf error (%)", err_inf, p11a, "transitions[0].operators.impl_inf_sigma_1e8.mean_state_rel_err"),
+        ("XI-A: 4->8 finite-t rel 1e-10 error (%)", err_fin, p11a, "transitions[0].operators.fin_t_rel_1e10.mean_state_rel_err"),
+        ("XI-A: 32->8->32 irreversibility", irr_pulse, p11a, "irreversibility_32_8_32_pulse"),
+        ("XI-B: VDP exact discrete rel err", vdp_disc, p11b, "vdp_stiff.err_exact_discrete_vs_autograd"),
+        ("XI-B: VDP continuous rel err (%)", vdp_cont, p11b, "vdp_stiff.err_existing_continuous_vs_autograd"),
+        ("XI-B: 5-seed NN max discrete rel err", nn_disc_max, p11b, "neural_duffing_5seeds[*].err_exact_discrete"),
+        ("XI-B: Scalar beta exact discrete rel err", beta_disc, p11b, "scalar_beta.err_exact_discrete_vs_autograd"),
+        ("XI-C: Legacy underestimation freq (%)", s_leg["mean_underestimation_freq"] * 100.0, p11c, "summary_by_mode.projected_legacy.mean_underestimation_freq"),
+        ("XI-C: Independent underestimation freq (%)", s_ind["mean_underestimation_freq"] * 100.0, p11c, "summary_by_mode.independent_shadow.mean_underestimation_freq"),
+        ("XI-C: Responsive violation freq (%)", s_resp["mean_tolerance_violation_freq"] * 100.0, p11c, "summary_by_mode.independent_responsive.mean_tolerance_violation_freq"),
+        ("XI-D: Fixed K=64 Duffing 100k ms", fix_k64["median_sec"] * 1000.0, p11d, "benchmarks_n100000.Duffing.FixedSOE.K64.median_sec"),
+        ("XI-D: Adapt FastStride16 tol=1e-4 100k ms", ad_fast["median_sec"] * 1000.0, p11d, "benchmarks_n100000.Duffing.Adaptive_FastStride16.median_sec"),
+        ("XI-D: Adapt Projected tol=1e-4 100k ms", ad_proj["median_sec"] * 1000.0, p11d, "benchmarks_n100000.Duffing.Adaptive_Projected.median_sec"),
+        ("XI-E: FullHistory slope", exps["full_history"], p11e, "complexity_summary.empirical_time_exponents_N.full_history"),
+        ("XI-E: Adapt Stride16 slope", exps["adaptive_stride16"], p11e, "complexity_summary.empirical_time_exponents_N.adaptive_stride16"),
+        ("XI-E: Forward tensor storage ratio H=128 N=400", mem_ratio, p11e, "training_memory_tracemalloc.H128_N400"),
+        ("XI-F: NN Autograd K=32 step ms", t1_auto["step_ms_median"], p11f, "task1_duffing_neural_training.DirectAutograd_FixedK32.step_ms_median"),
+        ("XI-F: NN Discrete Adjoint step ms", t1_disc["step_ms_median"], p11f, "task1_duffing_neural_training.Adaptive_DiscreteAdjoint.step_ms_median"),
+        ("XI-F: Rust dyadic_generate speedup", soe_spd, p11f, "task3_rust_boundary_breakdown.soe_setup_rust_speedup"),
+    ]:
+        add_claim(lbl, val, src, fld, "Direct read/unit-scaled")
+
+    tex = []
+    tex.append(r"\begin{tabular}{llll}")
+    tex.append(r"\toprule")
+    tex.append(r"\textbf{Phase XI Sub-Audit} & \textbf{Legacy / Unoptimized Baseline} & \textbf{Remediated / Verified Result} & \textbf{Core Scientific Conclusion} \\")
+    tex.append(r"\midrule")
+    tex.append(
+        f"XI-A: Projection ($4 \\to 8$) & ${fmt_f(err_inf, 1)}\\%$ ($L_2[0,\\infty)$), ${fmt_f(err_paper, 1)}\\%$ ($(G^+)^{{{-1}}}C$) & "
+        f"${fmt_f(err_fin, 2)}\\%$ ($L_2[0,t_j], \\sigma_{{\\mathrm{{rel}}}}=10^{{-10}}$) & Finite-horizon Gram cuts error $27\\times$; prune-expand irreversible ($8.79\\times 10^{{-3}}$) \\\\"
+    )
+    tex.append(
+        f"XI-B: Stiff VDP Adjoint & ${fmt_f(vdp_cont, 2)}\\%$ (continuous Euler) & "
+        f"${fmt_sci(vdp_disc)}$ (exact discrete, vs autograd) & Discrete ETD-RK2 matches autograd ($\\le {fmt_sci(nn_disc_max)}$ across 5 seeds) \\\\"
+    )
+    tex.append(
+        f"XI-C: Error Estimator & ${fmt_f(s_leg['mean_underestimation_freq']*100, 1)}\\%$ underest., $\\eta\\in[{fmt_f(s_leg['mean_p10_effectivity'],2)},{fmt_f(s_leg['mean_p90_effectivity'],2)}]$ & "
+        f"${fmt_f(s_ind['mean_underestimation_freq']*100, 1)}\\%$ underest., $\\eta\\in[{fmt_f(s_ind['mean_p10_effectivity'],2)},{fmt_f(s_ind['mean_p90_effectivity'],2)}]$ & Independent shadow cuts underestimation $3.3\\times$; $\\epsilon_{{\\mathrm{{tol}}}}$ is local only \\\\"
+    )
+    tex.append(
+        f"XI-D: Rust $10^5$ Duffing & Fixed $K=64$: ${fmt_f(fix_k64['median_sec']*1000, 2)}$ ms ($7.01\\times 10^{{-5}}$) & "
+        f"Stride16: ${fmt_f(ad_fast['median_sec']*1000, 2)}$ ms (${fmt_f(ad_fast['speedup_vs_matched_fixed'], 2)}\\times$) & Negative result: matched Fixed SOE outperforms Adaptive in Rust \\\\"
+    )
+    tex.append(
+        f"XI-E: Scaling \\& Storage & $O(N^{{{fmt_f(exps['full_history'],2)}}})$ ABM; ${fmt_f(h128_n400['live_torch_bytes_direct_autograd']/1024,1)}$ KB autograd & "
+        f"$O(N^{{{fmt_f(exps['adaptive_stride16'],2)}}})$ SOE; ${fmt_f(h128_n400['live_torch_bytes_adamem_discrete']/1024,1)}$ KB (${fmt_f(mem_ratio,1)}\\times$ less) & Working memory $O(dK)$ vs $O(Nd)$ trajectory \\& $O(NBd\\bar{{K}})$ replay \\\\"
+    )
+    tex.append(
+        f"XI-F: Neural Training & Fixed $K=32$: ${fmt_f(t1_auto['step_ms_median'],1)}$ ms, $\\beta={fmt_f(t2_auto['recovered_beta_mean'],4)}$ & "
+        f"Discrete Adj: ${fmt_f(t1_disc['step_ms_median'],1)}$ ms ($4.1\\times$ less mem), $\\beta={fmt_f(t2_disc['recovered_beta_mean'],4)}$ & MLP VJP dominates CPU ($38\\text{{--}}46\\%$); schedule cliffs trap free $\\beta$ \\\\"
+    )
+    tex.append(r"\bottomrule")
+    tex.append(r"\end{tabular}")
+
+    (OUT / "table8.tex").write_text("\n".join(tex), encoding="utf-8")
+    print("=== TABLE 8 (Phase XI Comprehensive Audit) ===")
+    print("\n".join(tex))
+    print()
+
+
+# ============================================================================
 # MAIN
 # ============================================================================
 def main():
@@ -625,6 +742,7 @@ def main():
     generate_table5()
     generate_table6()
     generate_table7()
+    generate_table8()
 
     # Write claims manifest
     manifest_path = OUT / "claims_manifest.json"

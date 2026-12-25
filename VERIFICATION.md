@@ -208,3 +208,31 @@ Every single numerical value in the paper now matches the archived experimental 
 - **Fictitious / exaggerated narratives eliminated**: 100% (catastrophic divergence removed, honest Adam absorption reported, non-existent pruning removed, unverified rows deleted)
 - **Null results restored**: Phase IX β=0.85 added
 - **Balanced comparison ratios reported**: Phase X stated as full range $25\times$ to $1752\times$
+
+---
+
+## Phase XI Verification Ledger (`table8.tex` & `claims_manifest.json`)
+
+All 20 Phase XI audit claims (within the 216 total entries of `paper/generated_tables/claims_manifest.json`) are generated programmatically from archived JSON results in `scripts/generate_paper_tables.py::generate_table8()`:
+
+| Claim Summary | Verified Value | JSON Source | Field Path |
+| :--- | :--- | :--- | :--- |
+| XI-A: $4 \to 8$ Paper Formula $(G^+)^{-1}C$ Error | `111.31%` (`1.113099`) | `results/phase11a_projection_audit.json` | `transitions[0].operators.paper_unreg.mean_state_rel_err` |
+| XI-A: $4 \to 8$ Legacy $L_2[0,\infty)$ Error | `79.98%` (`0.799776`) | `results/phase11a_projection_audit.json` | `transitions[0].operators.impl_inf_sigma_1e8.mean_state_rel_err` |
+| XI-A: $4 \to 8$ Finite-$L_2[0,t_j]$ ($\sigma_{\mathrm{rel}}=10^{-10}$) | `2.98%` (`0.029822`) | `results/phase11a_projection_audit.json` | `transitions[0].operators.fin_t_rel_1e10.mean_state_rel_err` |
+| XI-A: $32 \to 8 \to 32$ Pulse Irreversibility | `8.787e-03` | `results/phase11a_projection_audit.json` | `irreversibility_32_8_32_pulse` |
+| XI-B: Stiff VDP $\mu$ Exact Discrete Rel Err | `3.381e-09` | `results/phase11b_discrete_adjoint.json` | `vdp_stiff.err_exact_discrete_vs_autograd` |
+| XI-B: Stiff VDP $\mu$ Legacy Continuous Err | `30.75%` (`0.307533`) | `results/phase11b_discrete_adjoint.json` | `vdp_stiff.err_existing_continuous_vs_autograd` |
+| XI-B: 5-Seed NN Duffing Max Discrete Err | `5.839e-11` | `results/phase11b_discrete_adjoint.json` | `neural_duffing_5seeds[*].err_exact_discrete` |
+| XI-B: Scalar $\beta=0.65$ Discrete Rel Err | `9.460e-08` | `results/phase11b_discrete_adjoint.json` | `scalar_beta.err_exact_discrete_vs_autograd` |
+| XI-C: Legacy Underestimation Freq (18 runs) | `45.5%` (`0.4547`) | `results/phase11c_error_estimator.json` | `summary_by_mode.projected_legacy.mean_underestimation_freq` |
+| XI-C: Independent Shadow Underestimation | `13.7%` (`0.1372`) | `results/phase11c_error_estimator.json` | `summary_by_mode.independent_shadow.mean_underestimation_freq` |
+| XI-C: Independent Responsive Violation Freq | `13.7%` (`0.1367`) | `results/phase11c_error_estimator.json` | `summary_by_mode.independent_responsive.mean_tolerance_violation_freq` |
+| XI-D: Fixed $K=64$ Duffing $N=10^5$ Runtime | `22.09 ms` | `results/phase11d_rust_pareto.json` | `benchmarks_n100000[0].records[K=64].median_sec` |
+| XI-D: Adapt FastStride16 ($\epsilon_{\mathrm{tol}}=10^{-4}$) $10^5$ | `27.07 ms` (`0.82x`) | `results/phase11d_rust_pareto.json` | `benchmarks_n100000[0].records[Adaptive_FastStride16, tol=1e-4].median_sec` |
+| XI-E: FullHistory Scaling Exponent | `2.03` | `results/phase11e_complexity.json` | `complexity_summary.empirical_time_exponents_N.full_history` |
+| XI-E: Adapt Stride16 Scaling Exponent | `0.89` | `results/phase11e_complexity.json` | `complexity_summary.empirical_time_exponents_N.adaptive_stride16` |
+| XI-E: Forward Tensor Ratio ($H=128, N=400$) | `41.2x` (`19836.6` vs `482.0` KB) | `results/phase11e_complexity.json` | `training_memory_tracemalloc[H=128, N=400]` |
+| XI-F: Duffing NN Fixed $K=32$ Step Time | `127.8 ms` | `results/phase11f_neural_training.json` | `task1_duffing_neural_training.DirectAutograd_FixedK32.step_ms_median` |
+| XI-F: Duffing NN Discrete Adj Step Time | `273.3 ms` | `results/phase11f_neural_training.json` | `task1_duffing_neural_training.Adaptive_DiscreteAdjoint.step_ms_median` |
+| XI-F: Rust `dyadic_generate` Setup Speedup | `93.0x` (`3.30 us` vs `306.95 us`) | `results/phase11f_neural_training.json` | `task3_rust_boundary_breakdown.soe_setup_rust_speedup` |

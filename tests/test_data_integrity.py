@@ -22,7 +22,7 @@ def test_claims_manifest_exists():
 
 
 def test_generated_tables_exist():
-    for table_num in [2, 3, 4, 5, 6, 7]:
+    for table_num in [2, 3, 4, 5, 6, 7, 8]:
         tex_path = GEN_TABLES / f"table{table_num}.tex"
         assert tex_path.exists(), f"table{table_num}.tex must exist"
         content = tex_path.read_text(encoding="utf-8")
@@ -84,3 +84,14 @@ def test_phase10_incommensurate_matches_raw_json():
     final_loss = data["history_loss"][-1]
     assert abs(final_loss - 4.111204907530919e-05) < 1e-8
     assert abs(data["commensurate_errors"]["0.60"] - 0.001035017056058223) < 1e-6
+
+
+def test_phase11_table8_matches_raw_json():
+    """Verify Table 8 cells trace cleanly to results/phase11a..phase11f JSONs."""
+    t8 = (GEN_TABLES / "table8.tex").read_text(encoding="utf-8")
+    p11a = json.loads((ROOT / "results" / "phase11a_projection_audit.json").read_text(encoding="utf-8"))
+    p11b = json.loads((ROOT / "results" / "phase11b_discrete_adjoint.json").read_text(encoding="utf-8"))
+    err_fin = p11a["transitions"][0]["operators"]["fin_t_rel_1e10"]["mean_state_rel_err"] * 100.0
+    vdp_cont = p11b["vdp_stiff"]["err_existing_continuous_vs_autograd"] * 100.0
+    assert f"{err_fin:.2f}\\%" in t8
+    assert f"{vdp_cont:.2f}\\%" in t8

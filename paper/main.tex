@@ -155,10 +155,10 @@ To decouple historical memory, Sch{\"a}dle, L{\'o}pez-Fern{\'a}ndez, and Lubich 
 \textbf{Property / Dimension} & \textbf{Diethelm ABM} & \textbf{Lubich CQ} & \textbf{Fixed SOE} & \textbf{Neural ODE} & \textbf{AdaMem-FDE (Ours)} \\
 \midrule
 Non-Markovian Hereditary Memory & Yes & Yes & Yes & No & \textbf{Yes} \\
-Temporal Complexity per Step $n$ & $\mathcal{O}(n)$ & $\mathcal{O}(\log^2 n)$ & $\mathcal{O}(K)$ & $\mathcal{O}(1)$ & $\mathbf{\mathcal{O}(K_n)}$ \\
-Global Trajectory Complexity & $\mathcal{O}(N^2)$ & $\mathcal{O}(N \log^2 N)$ & $\mathcal{O}(N K)$ & $\mathcal{O}(N)$ & $\mathbf{\mathcal{O}(N \bar{K})}$ \\
-Spatial Memory Footprint & $\mathcal{O}(N)$ & $\mathcal{O}(N)$ & $\mathcal{O}(K)$ & $\mathcal{O}(1)$ & $\mathbf{\mathcal{O}(\bar{K})}$ \\
-Dynamic Memory Mode Adaptation & No & No & No & N/A & \textbf{Yes ($\widehat{\epsilon}_M \le \etol$)} \\
+Temporal Complexity per Step $n$ & $\mathcal{O}(n)$ & $\mathcal{O}(\log^2 n)$ & $\mathcal{O}(K)$ & $\mathcal{O}(1)$ & $\mathbf{\mathcal{O}(K_n + C_{\mathrm{est}})}$ \\
+Global Trajectory Complexity & $\mathcal{O}(N^2)$ & $\mathcal{O}(N \log^2 N)$ & $\mathcal{O}(N K)$ & $\mathcal{O}(N)$ & $\mathbf{\mathcal{O}(N\bar{K} + N_{\mathrm{adapt}} K_{\max}^3)}$ \\
+Working State / Trajectory Memory & $\mathcal{O}(Nd)$ & $\mathcal{O}(Nd)$ & $\mathcal{O}(dK) / \mathcal{O}(Nd)$ & $\mathcal{O}(d)$ / $\mathcal{O}(Nd)$ & $\mathbf{\mathcal{O}(d K_{\max}) / \mathcal{O}(Nd)}$ \\
+Dynamic Memory Mode Adaptation & No & No & No & N/A & \textbf{Yes (local SOE tol)} \\
 Exact Adjoint Representation Jumps & No & No & No & No & \textbf{Yes ($a_m^- = R^T a_m^+$)} \\
 Singularity Quenching Graded Mesh & No & No & No & N/A & \textbf{Yes ($r = \frac{2-\beta}{\beta}$)} \\
 Decoupled Incommensurate $\vec{\beta} \in \R^d$ & No & No & No & N/A & \textbf{Yes ($\mathbf{R} = \diag(R_i)$)} \\
@@ -278,35 +278,31 @@ We seek a linear projection matrix $R \in \R^{K^+ \times K^-}$ such that:
     \label{eq:forward_state_transition}
 \end{equation}
 
-\begin{theorem}[Optimal Cauchy-Gram Hilbert Space Projection]
+\begin{theorem}[Finite-Horizon Regularized Cauchy-Gram Projection]
 \label{thm:optimal_projection}
-Let $\mathcal{H} = L_2([0, \infty))$ be the Hilbert space of square-integrable functions with inner product $\inner{\phi}{\psi} = \int_0^\infty \phi(s) \psi(s) \, ds$. Define the memory basis sets:
+Let $\mathcal{H}_{t_j} = L_2([0, t_j])$ be the finite-horizon Hilbert space with inner product $\inner{\phi}{\psi}_{t_j} = \int_0^{t_j} \phi(s) \psi(s) \, ds$. Define the memory basis sets:
 \begin{equation}
-    \Phi^- = \left\{ \phi_k^-(s) = e^{-\lambda_k^- s} \right\}_{k=1}^{K^-}, \qquad \Phi^+ = \left\{ \phi_j^+(s) = e^{-\lambda_j^+ s} \right\}_{j=1}^{K^+}.
+    \Phi^- = \left\{ \phi_k^-(s) = e^{-\lambda_k^- s} \right\}_{k=1}^{K^-}, \qquad \Phi^+ = \left\{ \phi_i^+(s) = e^{-\lambda_i^+ s} \right\}_{i=1}^{K^+},
 \end{equation}
-The optimal projection operator $R \in \R^{K^+ \times K^-}$ that minimizes the functional reconstruction error:
+so that $m_k^-(t_j) = \inner{\phi_k^-}{f}_{t_j}$ and $m_i^+(t_j) = \inner{\phi_i^+}{f}_{t_j}$. Reconstructing the minimum-norm source-span forcing $\hat{f}^- = \sum_{\ell=1}^{K^-} c_\ell \phi_\ell^-$ via $G^{-(t_j)} c = m^-(t_j)$ and evaluating $m_i^+(t_j) = \inner{\phi_i^+}{\hat{f}^-}_{t_j}$ yields the exact state-transfer operator $m^+ = R^{(t_j)} m^-$:
 \begin{equation}
-    \mathcal{J}(R) = \sum_{k=1}^{K^-} \norm{ \phi_k^- - \sum_{j=1}^{K^+} R_{j, k} \phi_j^+ }_{\mathcal{H}}^2
-\end{equation}
-is given uniquely by the normal equation:
-\begin{equation}
-    R = G^{-1} C,
+    R^{(t_j)} = H^{(t_j)} \left(G^{-(t_j)}\right)^{-1},
     \label{eq:cauchy_gram_R}
 \end{equation}
-where $G \in \R^{K^+ \times K^+}$ is the symmetric positive-definite Cauchy-Gram matrix of the target basis:
+where $G^{-(t_j)} \in \R^{K^- \times K^-}$ is the symmetric positive-definite finite-horizon source Gramian and $H^{(t_j)} \in \R^{K^+ \times K^-}$ is the cross-Gramian:
 \begin{equation}
-    G_{i, j} \coloneqq \inner{\phi_i^+}{\phi_j^+} = \int_0^\infty e^{-(\lambda_i^+ + \lambda_j^+) s} \, ds = \frac{1}{\lambda_i^+ + \lambda_j^+}, \quad 1 \le i, j \le K^+,
+    G_{k, \ell}^{-(t_j)} = \frac{1 - e^{-(\lambda_k^- + \lambda_\ell^-) t_j}}{\lambda_k^- + \lambda_\ell^-}, \qquad H_{i, k}^{(t_j)} = \frac{1 - e^{-(\lambda_i^+ + \lambda_k^-) t_j}}{\lambda_i^+ + \lambda_k^-}.
     \label{eq:cauchy_gram_G}
 \end{equation}
-and $C \in \R^{K^+ \times K^-}$ is the cross-Gram matrix between target and source bases:
+Under severe Cauchy-Gram ill-conditioning ($\kappa(G^{-(t_j)}) \sim 10^{15}\text{--}10^{18}$), we employ relative Tikhonov stabilization:
 \begin{equation}
-    C_{i, k} \coloneqq \inner{\phi_i^+}{\phi_k^-} = \int_0^\infty e^{-(\lambda_i^+ + \lambda_k^-) s} \, ds = \frac{1}{\lambda_i^+ + \lambda_k^-}, \quad 1 \le i \le K^+, \; 1 \le k \le K^-.
+    R_\sigma^{(t_j)} = H^{(t_j)} \left(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I\right)^{-1}, \qquad d_{\max} = \max_k G_{k,k}^{-(t_j)}, \quad \sigma_{\mathrm{rel}} = 10^{-10}.
     \label{eq:cross_gram_C}
 \end{equation}
 \end{theorem}
 
 \begin{proof}
-See \cref{sec:appendix_proofs} for the complete analytical proof, establishing positive definiteness of $G$ via Cauchy determinant factorization.
+See \cref{sec:appendix_proofs} for the finite-horizon normal equations derivation. Exactness $R^{(t_j)} m^- = m^+$ holds when $f|_{[0, t_j]} \in \mathrm{span}(\Phi^-)$; regularized $R_\sigma^{(t_j)}$ trades exact projection optimality for numerical conditioning, and historical forcing discarded during pruning ($K^+ < K^-$) cannot be recovered by subsequent expansion.
 \end{proof}
 
 \subsection{Adjoint Consistency \& The Transpose Jump Condition ($R^T$)}
@@ -361,17 +357,21 @@ Substituting \cref{eq:forward_state_transition} and \cref{eq:adjoint_jump_condit
 \end{equation}
 \end{proof}
 
+\begin{remark}[Discrete ETD-RK2 Exactness, Schedule Conditioning, and Novelty Scope]
+\cref{thm:adjoint_jump} applies both to continuous Lagrangian jump conditions and to reverse-mode backpropagation through the discrete two-stage ETD-RK2 map (\cref{eq:etd_stage1,eq:etd_stage2}), where pulling back gradients across $m^+ = m^- R^T$ yields $\bar{m}^- = \bar{m}^+ R$. Our discrete ETD-RK2 adjoint (Phase XI-B) matches direct PyTorch backpropagation to machine precision ($10^{-11}\text{--}10^{-8}$) \textbf{conditioned on a fixed adaptation schedule} $\{(t_j, K_j^-, K_j^+, R^{(t_j)})\}$, eliminating the $30.8\%$--$68.0\%$ continuous ETD-Euler discretization bias on stiff dynamics. Because discrete threshold crossings ($\widehat{\epsilon}_M(t_n) = \etol$) induce piecewise-smooth schedule jumps with respect to trainable parameters, gradients are exact on open schedule regimes rather than globally smooth across mode-switching boundaries. Here, dyadic SOE quadrature, ETD-RK2 stepping, and transpose backpropagation are established tools; our contribution lies in coupling finite-horizon SOE projections with local error monitoring and adjoint-consistent jumps for neural fractional models.
+\end{remark}
+
 \begin{remark}[The Pathology of Naive Truncation/Padding]
 In the absence of \cref{thm:adjoint_jump}, heuristic implementations either zero-pad $a_m$ (when modes are pruned) or slice the tensor (when modes are expanded). This corresponds to replacing $R^T$ with an unweighted canonical injection $P = [\mathbf{I} \; \mathbf{0}]^T$, which violates \cref{eq:adjoint_inner_product_duality} by an error term $\mathcal{E} = \inner{(R^T - P) a_m^+}{m^-} \neq 0$. As confirmed in our ablation experiments (\cref{sec:ablation_rt}), this omission injects $69.2\%$ gradient error.
 \end{remark}
 
 \subsection{Embedded Error Estimation \& Dynamic Adaptation Controller}
-To dynamically determine when representation transitions are required, AdaMem-FDE constructs an embedded SOE pair at each step. At the current step with $K$ active modes, we evaluate an embedded higher-order approximation $z_{K+\Delta K}$ using pre-computed auxiliary quadrature nodes. The local memory truncation error estimate is:
+To dynamically determine when representation transitions are required, AdaMem-FDE monitors local SOE quadrature discrepancy against a higher-order shadow basis $K_{\mathrm{sh}} = K + \Delta_{\mathrm{sh}}$:
 \begin{equation}
-    \widehat{\epsilon}_M(t_n) \coloneqq \norm{ z_K(t_n) - z_{K+\Delta K}(t_n) }_2.
+    \widehat{\epsilon}_M(t_n) \coloneqq \frac{\norm{ I_K(t_n) - I_{K_{\mathrm{sh}}}(t_n) }_2}{\norm{z(t_n)}_2 + 1}.
     \label{eq:error_estimator}
 \end{equation}
-The embedded controller governs memory mode adaptation via three regimes:
+In the legacy projected mode, $m_{\mathrm{sh}}$ is approximated via $R_{\mathrm{sh}} m_n$, which reduces algebraically to a linear functional $\Delta v^T m_n$ lacking independent history outside $\mathrm{span}(\Phi^-)$ (causing $45.5\%$ underestimation in Phase XI-C). To address this without extra $f_\theta$ evaluations, our revised independent-shadow mode updates $m_{\mathrm{sh}}$ using the same ETD-RK2 $(F_{\mathrm{curr}}, F_{\mathrm{pred}})$ evaluations on a matched dyadic support, reducing underestimation to $13.7\%$. Note that $\etol$ regulates strictly \textbf{local} SOE quadrature discrepancy, not global trajectory error (which grows via fractional Gr\"onwall integral amplification). In addition, clamping $\lambda_{\min} \ge 10^{-15}$ imposes an analytical infrared floor $\lambda_{\min}^{1-\beta}/\Gamma(2-\beta)$ for $\beta \ge 0.85$ unless supplemented by a zero-pole remainder mode. The controller operates across three regimes with startup grace period and hysteresis cooldowns ($6$ expand / $8$ prune by default):
 \begin{enumerate}
     \item \textbf{Mode Expansion ($K \to K + \Delta K$)}: If $\widehat{\epsilon}_M(t_n) > \etol$ and current modes $K < K_{\max}$, the controller increments $K \leftarrow \min(K + \Delta K, K_{\max})$, recomputes the projection matrix $R$, and transitions $m \leftarrow R m$.
     \item \textbf{Mode Pruning ($K \to K - \Delta K$)}: If $\widehat{\epsilon}_M(t_n) < \tau_{\mathrm{prune}} \cdot \etol$ for $N_{\mathrm{patience}}$ consecutive steps and $K > K_{\min}$, the controller prunes modes $K \leftarrow \max(K - \Delta K, K_{\min})$, transitions $m \leftarrow R m$, and resets the patience counter.
@@ -489,11 +489,11 @@ The complete operational flow of AdaMem-FDE is formalized in \cref{alg:adamem_fd
     \State $\dt_n \leftarrow t_{n+1} - t_n$.
     \State Compute local memory error estimate $\widehat{\epsilon}_M(t_n)$ via embedded SOE pair \cref{eq:error_estimator}.
     \If{$\widehat{\epsilon}_M(t_n) > \etol$ \textbf{and} $K < K_{\max}$} \Comment{Mode Expansion}
-        \State $K_{\mathrm{new}} \leftarrow \min(K + \Delta K, K_{\max})$; compute $R = G^{-1} C$ via \cref{eq:cauchy_gram_R}.
-        \State $m_n \leftarrow m_n R^T$; record transition event $(n, K, K_{\mathrm{new}}, R)$ in $\mathcal{E}$; $K \leftarrow K_{\mathrm{new}}$.
+        \State $K_{\mathrm{new}} \leftarrow \min(K + \Delta K, K_{\max})$; compute $R_\sigma^{(t_j)} = H^{(t_j)}(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I)^{-1}$ via \cref{eq:cauchy_gram_R}.
+        \State $m_n \leftarrow m_n (R_\sigma^{(t_j)})^T$; record transition event $(n, K, K_{\mathrm{new}}, R_\sigma^{(t_j)})$ in $\mathcal{E}$; $K \leftarrow K_{\mathrm{new}}$.
     \ElsIf{$\widehat{\epsilon}_M(t_n) < \tau_{\mathrm{prune}} \etol$ \textbf{and} $K > K_{\min}$ \textbf{and} $N_{\mathrm{patience}}$ expired} \Comment{Mode Pruning}
-        \State $K_{\mathrm{new}} \leftarrow \max(K - \Delta K, K_{\min})$; compute $R = G^{-1} C$ via \cref{eq:cauchy_gram_R}.
-        \State $m_n \leftarrow m_n R^T$; record transition event $(n, K, K_{\mathrm{new}}, R)$ in $\mathcal{E}$; $K \leftarrow K_{\mathrm{new}}$.
+        \State $K_{\mathrm{new}} \leftarrow \max(K - \Delta K, K_{\min})$; compute $R_\sigma^{(t_j)} = H^{(t_j)}(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I)^{-1}$ via \cref{eq:cauchy_gram_R}.
+        \State $m_n \leftarrow m_n (R_\sigma^{(t_j)})^T$; record transition event $(n, K, K_{\mathrm{new}}, R_\sigma^{(t_j)})$ in $\mathcal{E}$; $K \leftarrow K_{\mathrm{new}}$.
     \EndIf
     \State Compute ETD operators $\mathbf{E}, \mathbf{\Phi}_1, \mathbf{\Phi}_2$ for step $\dt_n$.
     \State Advance $m_{n+1}$ via ETD-RK2 predictor-corrector (\cref{eq:etd_stage1,eq:etd_stage2}).
@@ -693,7 +693,7 @@ To evaluate asymptotic scaling, we integrate the chaotic 3D Fractional Lorenz at
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.98\linewidth]{figures/phase6_long_horizon_scaling.png}
-\caption{\textbf{Phase VI Long-Horizon Linear Complexity Scaling up to $N = 100,000$ Steps} on the Chaotic Fractional Lorenz Attractor ($\beta = 0.95$). (a) Wall-clock execution time vs. $N$; AdaMem-FDE exhibits strict linear $\mathcal{O}(N \bar{K})$ scaling, completing $N=100,000$ steps in $14.23$s vs. $19$ minutes projected for full-history convolution. (b) Peak memory footprint remaining strictly bounded ($\mathcal{O}(\bar{K})$).}
+\caption{\textbf{Phase VI Long-Horizon Linear Complexity Scaling up to $N = 100,000$ Steps} on the Chaotic Fractional Lorenz Attractor ($\beta = 0.95$). (a) Wall-clock execution time vs. $N$; AdaMem-FDE exhibits linear $\mathcal{O}(N \bar{K})$ step-integration scaling, completing $N=100,000$ steps in $14.23$s vs. an $\mathcal{O}(N^2)$-extrapolated $1{,}093.5$s ($\sim 18.2$ minutes) for full-history convolution. (b) Instantaneous working-state memory footprint remaining bounded ($\mathcal{O}(d K_{\max})$), distinct from $\mathcal{O}(Nd)$ output trajectory storage.}
 \label{fig:phase6_scaling}
 \end{figure}
 
@@ -885,6 +885,46 @@ As summarized in \Cref{tab:phase10_results} and \Cref{fig:phase10_incommensurate
 % ============================================================================
 % 6. DISCUSSION & IMPACTS
 % ============================================================================
+\section{Phase XI: Comprehensive Mathematical, Adjoint, and Computational Audit}
+\label{sec:phase11}
+
+To rigorously audit mathematical correctness, discrete adjoint exactness, error-estimator calibration, and accuracy-matched computational efficiency after migrating the core numerical engine to native Rust (\texttt{\_adamem\_rs}), we executed six systematic studies (Phases XI-A through XI-F). All numerical values in \Cref{tab:phase11_results} are generated programmatically from archived JSON logs via \texttt{scripts/generate\_paper\_tables.py}.
+
+\begin{table*}[t]
+\centering
+\caption{Summary of Phase XI Mathematical, Adjoint, Estimator, and Systems Audit across \texttt{results/phase11a}--\texttt{phase11f}.}
+\label{tab:phase11_results}
+\resizebox{\textwidth}{!}{%
+\input{generated_tables/table8}
+}
+\end{table*}
+
+\subsection{XI-A: Finite-Horizon Cauchy-Gram Projection Remediation and Irreversibility}
+Deriving the transition operator directly from $m_k^-(t_j) = \int_0^{t_j} e^{-\lambda_k^- s} f(t_j - s)\,ds$ confirms that projecting $\hat{f}^- = \sum_k c_k \phi_k^-$ onto $\Phi^+$ obeys $G^{-(t_j)} c = m^-$ and $m^+ = H^{(t_j)} c$, yielding $R^{(t_j)} = H^{(t_j)}(G^{-(t_j)})^{-1}$ rather than $(G^+)^{-1}C$ or the unbounded $L_2([0,\infty))$ Gramian. Over $[0,\infty)$, $\kappa(G^-) \sim 10^{15}\text{--}10^{18}$ produces $79.98\%$--$551.6\%$ mean state errors; finite-horizon $L_2([0, t_j])$ with relative Tikhonov stabilization ($\sigma_{\mathrm{rel}} = 10^{-10} d_{\max}$) cuts $4 \to 8$ state error to $2.98\%$ ($27\times$ reduction; up to $332\times$ across multi-scale forcings). Furthermore, expansion after pruning is strictly irreversible for orthogonal discarded history: a $32 \to 8 \to 32$ cycle on a localized pulse suffers $8.79 \times 10^{-3}$ irrecoverable error (\Cref{fig:phase11_audit}a).
+
+\subsection{XI-B: Exact Discrete ETD-RK2 Adjoint vs. Legacy Continuous Approximation}
+Reversing both ETD-RK2 stages ($m_{\mathrm{pred}}, z_{\mathrm{pred}}, m_{n+1}$) alongside $a_m^- = R^T a_m^+$ matches direct PyTorch backpropagation conditioned on a fixed adaptation schedule to $3.38 \times 10^{-9}$ on stiff Van der Pol ($\mu=1.5$), $\le 5.84 \times 10^{-11}$ across 5 random Neural Duffing seeds, and $9.46 \times 10^{-8}$ for scalar $\beta=0.65$, whereas legacy 1-stage continuous ETD-Euler incurs $30.75\%$ ($\mu$), $67.96\%$ ($z_0$), and $18.13\%$ (incommensurate $\vec{\beta}$) errors. Threshold crossings ($\widehat{\epsilon}_M = \etol$) induce schedule discontinuities where finite differences spike (e.g., $93.36$ at $\beta \approx 0.663100$).
+
+\subsection{XI-C: Error Estimator Effectivity and Local vs. Global Tolerance Control}
+Auditing the legacy projected-shadow estimator across 6 systems and 3 tolerances (18 runs) reveals a $45.5\%$ underestimation rate and $[0.45, 5.19]$ ($p_{10}\text{--}p_{90}$) effectivity spread. Updating an independent shadow bank $m_{\mathrm{sh}}$ ($K_{\mathrm{sh}} = K + 8$) from the existing $(F_{\mathrm{curr}}, F_{\mathrm{pred}})$ evaluations narrows effectivity to $[0.98, 1.54]$ and lowers underestimation to $13.7\%$ with zero extra vector-field calls. Responsive cooldowns ($1, 2$) cut tolerance violations from $38.1\%$ to $13.7\%$. Critically, $\etol$ controls local SOE error rather than global trajectory error (which amplifies via fractional Gr\"onwall stability up to $3.17 \times 10^{-2}$ on Van der Pol at $\etol = 10^{-3}$), and clamping $\lambda_{\min} \ge 10^{-15}$ introduces an analytical $\lambda_{\min}^{1-\beta}/\Gamma(2-\beta)$ infrared floor ($0.60\%$ at $\beta=0.85$, $3.32\%$ at $0.90$, $18.27\%$ at $0.95$) eliminated by a $\lambda_0 = 0$ remainder mode ($296\times$--$3{,}295\times$ reduction).
+
+\subsection{XI-D: Accuracy-Matched Fixed vs. Adaptive SOE in Native Rust (Negative Efficiency Result)}
+Fair comparison inside the same compiled Rust engine (\texttt{\_adamem\_rs}) across 6 systems ($N=2{,}000$ and $N=100{,}000$) plus chaotic Lorenz ($N=20{,}000$) establishes a clear negative runtime finding: \textbf{accuracy-matched Fixed SOE ($K \in [4, 64]$) outperforms Adaptive SOE in wall-clock time across every tested system} (\Cref{fig:phase11_audit}b). Optimizing the Rust controller via precomputed $\Delta v = \Gamma(\beta)^{-1}(w - R_{\mathrm{sh}}^T w_{\mathrm{sh}})$, cached shadow ETD exponentials, and strided checks ($M=16$) speeds $N=100{,}000$ adaptive Duffing runs from $171.20$~ms down to $27.07$~ms ($\etol=10^{-4}$), yet Fixed $K=64$ runs in $22.09$~ms ($0.82\times$). Thus AdaMem-FDE offers automated tolerance selection and safeguards against naive truncation ($12.8\%$--$47.2\%$ error), rather than runtime speedup over an already-tuned Fixed SOE configuration.
+
+\subsection{XI-E \& XI-F: Complexity Accounting and End-to-End Neural Training}
+Measured time exponents confirm $\mathcal{O}(N^{2.03})$ for Full-History vs.\ $\mathcal{O}(N^{0.89}\text{--}N^{1.00})$ for SOE. Explicit accounting shows $\mathcal{O}(Nd)$ output trajectories ($1.53$~MB at $N=10^5, d=2$) exceed $\mathcal{O}(dK_{\max})$ working memory ($11.5$~KB) by $135.9\times$, while discrete adjoint backward replay retains $\mathcal{O}(NBd\bar{K})$ buffers despite cutting pre-backward PyTorch tensor storage by $41.2\times$ ($482.0$~KB vs.\ $19.4$~MB at $H=128, N=400$). On end-to-end Neural FDE training on CPU (\texttt{batch=16, H=64, N=60}), MLP evaluation and VJP consume $38.1\%$--$45.7\%$ of step runtime, so Rust's $93.0\times$ \texttt{dyadic\_generate} and analytical forward speedups do not transfer to neural training: Adaptive Discrete Adjoint runs at $273.3$~ms/step ($459.8$~KB retained state) vs.\ $127.8$~ms/step ($1{,}901.1$~KB) for Direct Autograd Fixed $K=32$, and free-schedule learnable $\beta$ stalls near discrete schedule switches ($\beta \approx 0.54$, MSE $7.11 \times 10^{-4}$) while smooth Fixed-$K$ autograd reaches $\beta = 0.6962$ (MSE $9.04 \times 10^{-6}$).
+
+\begin{figure*}[t]
+\centering
+\begin{tabular}{cc}
+\includegraphics[width=0.44\textwidth]{figures/phase11a_projection_audit.png} &
+\includegraphics[width=0.44\textwidth]{figures/phase11d_rust_pareto.png} \\
+(a) Phase XI-A Projection Conditioning & (b) Phase XI-D Accuracy-Matched Rust Pareto
+\end{tabular}
+\caption{\textbf{Phase XI Core Audit Results.} (a) Finite-horizon $L_2([0, t_j])$ projection reduces transition error $27\times$--$332\times$ over unbounded Gram and incorrect transpose operators while exposing prune-expand irreversibility. (b) Accuracy-matched native Rust comparison shows Fixed SOE dominates Adaptive SOE in wall-clock runtime even after zero-allocation strided optimization.}
+\label{fig:phase11_audit}
+\end{figure*}
+
 \section{Discussion, Limitations, \& Broader Impacts}
 \label{sec:discussion}
 
@@ -899,8 +939,10 @@ AdaMem-FDE is indicated whenever:
 
 \subsection{Limitations}
 \begin{itemize}
-    \item \textbf{Extremely Small Fractional Orders ($\beta \to 0^+$)}: As $\beta \to 0$, the optimal mesh grading exponent $r = (2-\beta)/\beta$ increases significantly ($r \to \infty$), causing the initial time step $\dt_0 = T(1/N)^r$ to approach machine epsilon. In this regime, mixed analytical-numerical boundary layer treatments are recommended.
-    \item \textbf{Dynamic Mode Memory Allocation Overhead}: For very small systems ($d \le 2$) over short horizons ($N < 100$), the constant overhead of computing Cauchy-Gram projection matrices can exceed the computational savings of mode pruning.
+    \item \textbf{Accuracy-Matched Runtime Overhead vs.\ Fixed SOE}: Within an identical native Rust backend, accuracy-matched Fixed SOE outpaces Adaptive SOE across all 6 tested systems ($0.08\times$--$0.82\times$), as adaptation checks and $\mathcal{O}(K^3)$ Gram solves rarely amortize when optimal $\bar{K} \approx K_{\mathrm{matched}}$.
+    \item \textbf{End-to-End Neural Training Speed \& Boundary Limits}: Because MLP VJPs consume $38.1\%$--$45.7\%$ of CPU step time, Rust acceleration of analytical systems and quadrature setup ($93.0\times$) does not speed up full neural training. Moreover, discrete threshold crossings ($\widehat{\epsilon}_M = \etol$) induce schedule discontinuities that can stall free-schedule optimization of $\beta$.
+    \item \textbf{Asymptotic Storage \& Irreversibility}: While working state memory is $\mathcal{O}(d K_{\max})$, full-trajectory storage scales as $\mathcal{O}(Nd)$, event logs scale as $\mathcal{O}(N_{\mathrm{adapt}} K_{\max}^2)$, and backward discrete adjoint replay scales as $\mathcal{O}(NBd\bar{K})$. History lost during pruning cannot be recovered by subsequent expansion.
+    \item \textbf{High-$\beta$ Clamp Floor and Extreme Low $\beta \to 0^+$}: Clamping $\lambda_{\min} \ge 10^{-15}$ induces an $\mathcal{O}(\lambda_{\min}^{1-\beta})$ infrared floor at $\beta \ge 0.85$ unless supplemented by a zero-pole remainder mode, whereas as $\beta \to 0^+$, graded mesh exponents $r = (2-\beta)/\beta$ push $\dt_0$ toward machine epsilon.
 \end{itemize}
 
 \subsection{Broader Scientific \& Engineering Impacts}
@@ -912,7 +954,7 @@ By overcoming the quadratic computational barrier of non-Markovian continuous-de
 \section{Conclusion}
 \label{sec:conclusion}
 
-In this paper, we introduced \textbf{AdaMem-FDE}, an error-adaptive dynamic memory framework for scalable, adjoint-consistent Neural Fractional Differential Equations. We established the optimal Cauchy-Gram Hilbert space projection operator $R$ for memory representation transitions and proved the Adjoint Transpose Jump Theorem ($a_m^- = R^T a_m^+$), demonstrating that omitting this condition introduces $69.2\%$ gradient error whereas AdaMem-FDE restores gradient fidelity to within finite-difference precision ($1.70\% \pm 0.99\%$, a $40.7\times$ error reduction). We quenched the Caputo weak singularity via optimal graded temporal meshes ($r = (2-\beta)/\beta$), restoring second-order convergence with up to $117.5\times$ error reduction, and generalized the framework to decoupled incommensurate multi-order dynamics $\vec{\beta} \in (0, 1)^d$ with exact analytical vector digamma sensitivities. Across five decades of integration up to $N = 10^5$ steps, AdaMem-FDE achieves strict $\mathcal{O}(N \bar{K})$ linear scaling. The complete source code, experimental pipelines, unit test suites (29/29 passing), and benchmark datasets are openly available to ensure full scientific reproducibility.
+In this paper, we introduced \textbf{AdaMem-FDE}, an error-adaptive dynamic memory framework for Neural Fractional Differential Equations coupling dyadic SOE quadrature, ETD-RK2 stepping, finite-horizon Cauchy-Gram memory projection ($R_\sigma^{(t_j)} = H^{(t_j)}(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I)^{-1}$), and the Adjoint Transpose Jump condition ($a_m^- = R^T a_m^+$). Across synthetic neural benchmarks, restoring $R^T$ cuts gradient error by $40.7\times$ ($69.2\%$ to $1.70\%$), graded meshes quench initial singularities at $r=(2-\beta)/\beta$ for up to $117.5\times$ error reduction at $\beta=0.50$, and vector digamma sensitivities handle incommensurate orders $\vec{\beta} \in (0, 1)^d$. Crucially, our Phase XI audit rigorously separates mathematical validity from overclaimed performance: (i) conditioned on fixed schedules, exact discrete ETD-RK2 adjoints match PyTorch autograd to $10^{-11}\text{--}10^{-8}$; (ii) independent shadow monitoring cuts estimator underestimation from $45.5\%$ to $13.7\%$ for local SOE tolerance control; (iii) working state memory is $\mathcal{O}(d K_{\max})$ whereas full trajectories are $\mathcal{O}(Nd)$ and backward adjoint replay is $\mathcal{O}(NBd\bar{K})$; and (iv) in native Rust benchmarks, accuracy-matched Fixed SOE outpaces Adaptive SOE in runtime while MLP VJPs govern end-to-end neural training speed. The complete codebase, Rust engine, 10 Rust tests, 62 Python tests, and data-integrity pipelines are archived for reproducibility.
 
 % ============================================================================
 % REFERENCES
@@ -925,36 +967,19 @@ In this paper, we introduced \textbf{AdaMem-FDE}, an error-adaptive dynamic memo
 % ============================================================================
 \newpage
 \appendix
-\section{Analytical Proof of Theorem 3.1 (Cauchy-Gram Projection)}
+\section{Analytical Proof of Theorem 3.1 (Finite-Horizon Cauchy-Gram Projection)}
 \label{sec:appendix_proofs}
 
 \begin{proof}[Proof of Theorem 3.1]
-Let $\mathcal{H} = L_2([0, \infty))$ with standard inner product $\inner{\phi}{\psi} = \int_0^\infty \phi(s) \psi(s) \, ds$. Consider target basis $\Phi^+ = \{\phi_j^+(s) = e^{-\lambda_j^+ s}\}_{j=1}^{K^+}$ and source basis function $\phi_k^-(s) = e^{-\lambda_k^- s}$. We seek coefficients $\bm{r}_k = (R_{1,k}, \dots, R_{K^+, k})^T \in \R^{K^+}$ minimizing the squared $L_2$ distance:
+Let $\mathcal{H}_{t_j} = L_2([0, t_j])$ with inner product $\inner{\phi}{\psi}_{t_j} = \int_0^{t_j} \phi(s) \psi(s) \, ds$. At transition time $t_j$, the memory states satisfy $m_k^-(t_j) = \inner{\phi_k^-}{f}_{t_j}$ and $m_i^+(t_j) = \inner{\phi_i^+}{f}_{t_j}$, where $\phi_k^-(s) = e^{-\lambda_k^- s}$ and $\phi_i^+(s) = e^{-\lambda_i^+ s}$. Consider the minimum-norm $L_2([0, t_j])$ reconstruction of $f$ within the source span $\hat{f}^- = \sum_{\ell=1}^{K^-} c_\ell \phi_\ell^-$. Enforcing moment matching $\inner{\phi_k^-}{\hat{f}^-}_{t_j} = m_k^-(t_j)$ yields:
 \begin{equation}
-    J_k(\bm{r}_k) = \norm{ \phi_k^- - \sum_{j=1}^{K^+} R_{j, k} \phi_j^+ }_{\mathcal{H}}^2 = \inner{\phi_k^- - \sum_{j=1}^{K^+} R_{j, k} \phi_j^+}{\phi_k^- - \sum_{i=1}^{K^+} R_{i, k} \phi_i^+}.
+    \sum_{\ell=1}^{K^-} G_{k, \ell}^{-(t_j)} c_\ell = m_k^-(t_j), \qquad G_{k, \ell}^{-(t_j)} = \int_0^{t_j} e^{-(\lambda_k^- + \lambda_\ell^-) s} \, ds = \frac{1 - e^{-(\lambda_k^- + \lambda_\ell^-) t_j}}{\lambda_k^- + \lambda_\ell^-}.
 \end{equation}
-Expanding the inner product:
+For any non-zero $\bm{v} \in \R^{K^-}$, $\bm{v}^T G^{-(t_j)} \bm{v} = \int_0^{t_j} (\sum_{k=1}^{K^-} v_k e^{-\lambda_k^- s})^2 \, ds > 0$ because distinct exponentials are linearly independent on $[0, t_j]$ ($t_j > 0$), proving $G^{-(t_j)}$ is strictly symmetric positive definite and invertible. Evaluating target moments $m_i^+(t_j) \approx \inner{\phi_i^+}{\hat{f}^-}_{t_j} = \sum_{\ell=1}^{K^-} H_{i, \ell}^{(t_j)} c_\ell$ with $H_{i, \ell}^{(t_j)} = \frac{1 - e^{-(\lambda_i^+ + \lambda_\ell^-) t_j}}{\lambda_i^+ + \lambda_\ell^-}$ yields the unregularized projection $m^+ = R^{(t_j)} m^-$ with $R^{(t_j)} = H^{(t_j)} (G^{-(t_j)})^{-1}$. Adding Tikhonov damping $\sigma_{\mathrm{rel}} d_{\max} I$ to suppress Cauchy-Gram ill-conditioning gives:
 \begin{equation}
-    J_k(\bm{r}_k) = \inner{\phi_k^-}{\phi_k^-} - 2 \sum_{j=1}^{K^+} R_{j, k} \inner{\phi_j^+}{\phi_k^-} + \sum_{i=1}^{K^+} \sum_{j=1}^{K^+} R_{i, k} R_{j, k} \inner{\phi_i^+}{\phi_j^+}.
+    R_\sigma^{(t_j)} = H^{(t_j)} \left(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I\right)^{-1},
 \end{equation}
-Differentiating with respect to $R_{m, k}$ for $m \in \{1, \dots, K^+\}$ and setting the gradient to zero:
-\begin{equation}
-    \frac{\partial J_k}{\partial R_{m, k}} = -2 \inner{\phi_m^+}{\phi_k^-} + 2 \sum_{j=1}^{K^+} R_{j, k} \inner{\phi_m^+}{\phi_j^+} = 0.
-\end{equation}
-This yields the linear system of normal equations:
-\begin{equation}
-    \sum_{j=1}^{K^+} G_{m, j} R_{j, k} = C_{m, k} \iff G \bm{r}_k = \bm{c}_k,
-\end{equation}
-where $G_{m, j} = \inner{\phi_m^+}{\phi_j^+} = \int_0^\infty e^{-(\lambda_m^+ + \lambda_j^+) s} \, ds = \frac{1}{\lambda_m^+ + \lambda_j^+}$ and $C_{m, k} = \inner{\phi_m^+}{\phi_k^-} = \frac{1}{\lambda_m^+ + \lambda_k^-}$.
-
-To prove that $G$ is strictly positive definite and invertible, let $\bm{v} \in \R^{K^+} \setminus \{\mathbf{0}\}$. Then:
-\begin{equation}
-    \bm{v}^T G \bm{v} = \sum_{i=1}^{K^+} \sum_{j=1}^{K^+} v_i v_j \int_0^\infty e^{-(\lambda_i^+ + \lambda_j^+) s} \, ds = \int_0^\infty \left( \sum_{i=1}^{K^+} v_i e^{-\lambda_i^+ s} \right)^2 \, ds.
-\end{equation}
-Because the exponential functions $\{e^{-\lambda_i^+ s}\}_{i=1}^{K^+}$ with distinct positive poles $\lambda_i^+ > 0$ are linearly independent over $[0, \infty)$, the integrand is strictly positive almost everywhere. Hence $\bm{v}^T G \bm{v} > 0$, proving that $G$ is strictly positive definite. Therefore, $G^{-1}$ exists uniquely, and stacking across all $k \in \{1, \dots, K^-\}$ yields:
-\begin{equation}
-    R = G^{-1} C.
-\end{equation}
+with $d_{\max} = \max_k G_{k, k}^{-(t_j)}$ and $\sigma_{\mathrm{rel}} = 10^{-10}$.
 \end{proof}
 
 \section{Experimental Hyperparameters and Hardware Configuration}
