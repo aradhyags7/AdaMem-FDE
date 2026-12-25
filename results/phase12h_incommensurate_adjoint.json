@@ -1,0 +1,53 @@
+{
+  "results": [
+    {
+      "system": "FitzHughNagumo_2D",
+      "dim": 2,
+      "beta_vec": [
+        0.9,
+        0.6
+      ],
+      "beta_err_discrete_vs_autograd": 1.4722559801805847e-14,
+      "beta_err_continuous_vs_autograd": 0.005463180061241055,
+      "beta_err_discrete_vs_fd": 9.631244021878253e-08,
+      "z0_err_discrete_vs_autograd": 1.826805838959175e-15,
+      "z0_err_continuous_vs_autograd": 0.6529647740590182,
+      "param_err_discrete_vs_autograd": 0.0,
+      "param_err_continuous_vs_autograd": 0.0
+    },
+    {
+      "system": "Lorenz_Incomm_3D",
+      "dim": 3,
+      "beta_vec": [
+        0.92,
+        0.8,
+        0.68
+      ],
+      "beta_err_discrete_vs_autograd": 1.1163465409247534e-13,
+      "beta_err_continuous_vs_autograd": 1.8629966164278813,
+      "beta_err_discrete_vs_fd": 4.6912935542182183e-08,
+      "z0_err_discrete_vs_autograd": 5.9432210198349e-15,
+      "z0_err_continuous_vs_autograd": 0.8591651979342522,
+      "param_err_discrete_vs_autograd": 0.0,
+      "param_err_continuous_vs_autograd": 0.0
+    },
+    {
+      "system": "StiffCoupled_Neural_5D",
+      "dim": 5,
+      "beta_vec": [
+        0.55,
+        0.65,
+        0.75,
+        0.85,
+        0.92
+      ],
+      "beta_err_discrete_vs_autograd": 3.392621173964112e-15,
+      "beta_err_continuous_vs_autograd": 0.7860704588508742,
+      "beta_err_discrete_vs_fd": 8.11895616130442e-09,
+      "z0_err_discrete_vs_autograd": 3.011288745815473e-16,
+      "z0_err_continuous_vs_autograd": 0.099982797634341,
+      "param_err_discrete_vs_autograd": 1.0396186004790833e-15,
+      "param_err_continuous_vs_autograd": 0.22617786293010286
+    }
+  ]
+}

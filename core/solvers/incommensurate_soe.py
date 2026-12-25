@@ -203,11 +203,13 @@ class IncommensurateAdaMemAdjointFunction(torch.autograd.Function):
         t_grid: torch.Tensor,
         beta_vec: torch.Tensor,  # 1D tensor of shape (d,)
         num_modes: int,
+        adjoint_mode: str,
         *params: torch.Tensor,
     ) -> torch.Tensor:
         ctx.f_func = f_func
         ctx.t_grid = t_grid
         ctx.num_modes = num_modes
+        ctx.adjoint_mode = adjoint_mode
         ctx.d = z0.shape[-1]
 
         solver = IncommensurateSOEFDESolver(
@@ -218,6 +220,9 @@ class IncommensurateAdaMemAdjointFunction(torch.autograd.Function):
         with torch.no_grad():
             z_traj = solver.solve(f_func, z0, t_grid)
 
+        dts = t_grid[1:] - t_grid[:-1]
+        ctx.dt_min = float(torch.min(dts).item())
+        ctx.T_horizon = float((t_grid[-1] - t_grid[0]).item())
         ctx.save_for_backward(z0, z_traj, beta_vec, *params)
         ctx.lambdas_t = solver.lambdas_t
         ctx.weights_t = solver.weights_t
@@ -227,6 +232,178 @@ class IncommensurateAdaMemAdjointFunction(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad_output: torch.Tensor):
+        if ctx.adjoint_mode == "continuous":
+            return IncommensurateAdaMemAdjointFunction._backward_continuous(ctx, grad_output)
+        return IncommensurateAdaMemAdjointFunction._backward_discrete(ctx, grad_output)
+
+    @staticmethod
+    def _backward_discrete(ctx, grad_output: torch.Tensor):
+        """
+        Exact discrete reverse-mode adjoint through the coupled 2-stage ETD-RK2
+        incommensurate solver, including full cross-coordinate Jacobians df_j/dz_i
+        and float64-guarded per-coordinate beta_i sensitivities through (gamma_i, w_{i,k}, lambda_{i,k}).
+        """
+        from core.adjoint.adamem_adjoint import _differentiable_dyadic_soe
+
+        z0, z_traj, beta_vec = ctx.saved_tensors[:3]
+        params = ctx.saved_tensors[3:]
+        f_func = ctx.f_func
+        t_grid = ctx.t_grid
+        d = ctx.d
+        K = ctx.num_modes
+        N = len(t_grid) - 1
+        device = z0.device
+        dtype = z0.dtype
+        dts = t_grid[1:] - t_grid[:-1]
+        dt_min = ctx.dt_min
+        T_horizon = ctx.T_horizon
+
+        lambdas = ctx.lambdas_t          # (d, K)
+        weights = ctx.weights_t          # (d, K)
+        gammas = ctx.gamma_factors       # (d,)
+        coupling_coeff = gammas.unsqueeze(-1) * weights  # (d, K)
+        needs_beta = bool(beta_vec.requires_grad)
+
+        def compute_etd_dk(lam: torch.Tensor, dt_val: float):
+            ld = lam * dt_val
+            E = torch.exp(-ld)
+            sm = ld < 1e-4
+            safe = torch.where(sm, torch.ones_like(ld), ld)
+            p1 = torch.where(sm, 1.0 - 0.5 * ld + (ld ** 2) / 6.0, (1.0 - E) / safe)
+            p2 = torch.where(sm, 0.5 - ld / 6.0 + (ld ** 2) / 24.0, (E - 1.0 + ld) / (safe ** 2))
+            return E, p1, p2
+
+        grad_params = [torch.zeros_like(p) for p in params]
+        trainable = [p for p in params if p.requires_grad]
+        grad_z0 = grad_output[0].clone()
+        grad_beta = torch.zeros_like(beta_vec, dtype=dtype, device=device) if needs_beta else None
+
+        # Precompute differentiable (lam, w, gf) wrt beta_i in float64 once
+        if needs_beta:
+            beta_64_list = []
+            l_64_list, w_64_list, gf_64_list = [], [], []
+            for i in range(d):
+                bi = beta_vec[i].detach().to(dtype=torch.float64, device=device).requires_grad_(True)
+                li, wi = _differentiable_dyadic_soe(bi, dt_min, T_horizon, 1e-4, K)
+                gfi = torch.exp(-torch.lgamma(bi))
+                beta_64_list.append(bi)
+                l_64_list.append(li)
+                w_64_list.append(wi)
+                gf_64_list.append(gfi)
+
+        bar_z_next = grad_output[N].clone()
+        bar_m = torch.zeros(z0.shape + (K,), dtype=dtype, device=device)
+
+        for n in range(N - 1, -1, -1):
+            t_curr = float(t_grid[n].item())
+            t_next = float(t_grid[n + 1].item())
+            dt_n = float(dts[n].item())
+            E_n, p1_n, p2_n = compute_etd_dk(lambdas, dt_n)
+            m_n = ctx.m_history[n]
+
+            # Recompute predictor state z_pred cleanly from saved m_n and z_traj[n]
+            with torch.no_grad():
+                F_curr_det = f_func(z_traj[n].detach(), t_curr).unsqueeze(-1)
+                m_pred = E_n * m_n + dt_n * (p1_n * F_curr_det)
+                z_pred = z0.detach() + gammas * torch.sum(m_pred * weights, dim=-1)
+                F_pred_det = f_func(z_pred, t_next).unsqueeze(-1) if needs_beta else None
+
+            bar_m_in = bar_m
+
+            # 1. z_{n+1} = z0 + gammas * sum(m_{n+1} * weights)
+            grad_z0 = grad_z0 + bar_z_next
+            bar_m_tot = bar_m_in + coupling_coeff * bar_z_next.unsqueeze(-1)
+
+            # 2. m_{n+1} = m_pred + dt_n * p2_n * (F_pred - F_curr)
+            bar_m_pred = bar_m_tot
+            bar_F_pred = dt_n * torch.sum(p2_n * bar_m_tot, dim=-1)
+            bar_F_curr_corr = -dt_n * torch.sum(p2_n * bar_m_tot, dim=-1)
+
+            # 3. Coupled VJP through F_pred = f(z_pred, t_next)
+            z_pred_req = z_pred.detach().requires_grad_(True)
+            with torch.enable_grad():
+                fp_val = f_func(z_pred_req, t_next)
+                g_pred = torch.autograd.grad(
+                    outputs=fp_val,
+                    inputs=[z_pred_req] + trainable,
+                    grad_outputs=bar_F_pred,
+                    allow_unused=True,
+                )
+            bar_z_pred = g_pred[0] if g_pred[0] is not None else torch.zeros_like(z0)
+            idx_p = 1
+            for i, p in enumerate(params):
+                if p.requires_grad:
+                    gp = g_pred[idx_p]
+                    idx_p += 1
+                    if gp is not None:
+                        grad_params[i] += gp
+
+            # 4. z_pred = z0 + gammas * sum(m_pred * weights)
+            grad_z0 = grad_z0 + bar_z_pred
+            bar_m_pred = bar_m_pred + coupling_coeff * bar_z_pred.unsqueeze(-1)
+
+            # 5. m_pred = E_n * m_n + dt_n * p1_n * F_curr
+            bar_m_out = E_n * bar_m_pred
+            bar_F_curr = bar_F_curr_corr + dt_n * torch.sum(p1_n * bar_m_pred, dim=-1)
+
+            # 6. Coupled VJP through F_curr = f(z_n, t_curr)
+            z_n_req = z_traj[n].detach().requires_grad_(True)
+            with torch.enable_grad():
+                fc_val = f_func(z_n_req, t_curr)
+                g_curr = torch.autograd.grad(
+                    outputs=fc_val,
+                    inputs=[z_n_req] + trainable,
+                    grad_outputs=bar_F_curr,
+                    allow_unused=True,
+                )
+            bar_z_n = g_curr[0] if g_curr[0] is not None else torch.zeros_like(z0)
+            idx_p = 1
+            for i, p in enumerate(params):
+                if p.requires_grad:
+                    gc = g_curr[idx_p]
+                    idx_p += 1
+                    if gc is not None:
+                        grad_params[i] += gc
+
+            # 7. Exact per-coordinate beta_i sensitivities via float64 chain rule
+            if needs_beta:
+                with torch.enable_grad():
+                    m_n_64 = m_n.detach().to(torch.float64)
+                    Fc_64 = F_curr_det.detach().to(torch.float64)
+                    Fp_64 = F_pred_det.detach().to(torch.float64)
+                    z0_64 = z0.detach().to(torch.float64)
+                    bz_64 = bar_z_next.to(torch.float64)
+                    bm_64 = bar_m_in.to(torch.float64)
+                    bzp_64 = bar_z_pred.to(torch.float64)
+
+                    for i in range(d):
+                        bi = beta_vec[i].detach().to(dtype=torch.float64, device=device).requires_grad_(True)
+                        li, wi = _differentiable_dyadic_soe(bi, dt_min, T_horizon, 1e-4, K)
+                        gfi = torch.exp(-torch.lgamma(bi))
+                        Ei, p1i, p2i = compute_etd_dk(li, dt_n)
+                        m_pi = Ei * m_n_64[..., i, :] + dt_n * (p1i * Fc_64[..., i, :])
+                        z_pi = z0_64[..., i] + gfi * torch.sum(m_pi * wi, dim=-1)
+                        m_ni = m_pi + dt_n * (p2i * (Fp_64[..., i, :] - Fc_64[..., i, :]))
+                        z_ni = z0_64[..., i] + gfi * torch.sum(m_ni * wi, dim=-1)
+                        surr_i = (
+                            torch.sum(bz_64[..., i] * z_ni)
+                            + torch.sum(bm_64[..., i, :] * m_ni)
+                            + torch.sum(bzp_64[..., i] * z_pi)
+                        )
+                        gbi = torch.autograd.grad(surr_i, bi, allow_unused=True)[0]
+                        if gbi is not None:
+                            grad_beta[i] = grad_beta[i] + gbi.to(dtype=dtype)
+
+            bar_z_next = grad_output[n] + bar_z_n
+            bar_m = bar_m_out
+
+        # At n = 0, z_0 also receives bar_z_0 from F_curr(z_0, t_0)
+        grad_z0 = grad_z0 + bar_z_n if N > 0 else grad_z0
+
+        return (None, grad_z0, None, grad_beta, None, None, *grad_params)
+
+    @staticmethod
+    def _backward_continuous(ctx, grad_output: torch.Tensor):
         z0, z_traj, beta_vec = ctx.saved_tensors[:3]
         params = ctx.saved_tensors[3:]
         f_func = ctx.f_func
@@ -339,7 +516,7 @@ class IncommensurateAdaMemAdjointFunction(torch.autograd.Function):
             else:
                 grad_beta = grad_beta + (total_sens * dz_dbeta_n)
 
-        return (None, grad_z0, None, grad_beta, None, *grad_params)
+        return (None, grad_z0, None, grad_beta, None, None, *grad_params)
 
 
 
@@ -350,6 +527,7 @@ def incommensurate_adamem_integrate(
     beta_vec: torch.Tensor,
     num_modes: int = 16,
     parameters: Optional[Tuple[torch.nn.Parameter, ...]] = None,
+    adjoint_mode: str = "discrete",
 ) -> torch.Tensor:
     r"""
     Integrates an incommensurate multi-order Neural FDE with vector order \vec{\beta} \in (0, 1)^d.
@@ -361,5 +539,6 @@ def incommensurate_adamem_integrate(
         t_grid,
         beta_vec,
         num_modes,
+        adjoint_mode,
         *params,
     )
