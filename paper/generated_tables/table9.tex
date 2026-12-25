@@ -1,0 +1,15 @@
+\begin{tabular}{llll}
+\toprule
+\textbf{Phase XII Component} & \textbf{Baseline / Prior Phase} & \textbf{Phase XII Result (Native / Exact)} & \textbf{Gate / Finding} \\
+\midrule
+XII-B/F: Hybrid+IR ($\beta=0.99$) & GL-4 ($K=32$): $4.263 \times 10^{-1}$ & Hybrid+IR ($K=17$): $1.215 \times 10^{-5}$ ($35092\times$) & G2 MIXED ($\beta=0.05$ needs grading) \\
+XII-C: Dyadic Archive ($N=10^4$) & Full history: $160016$ B & $5$ blocks ($400$ B, $400.0\times$); adj $1.533 \times 10^{-15}$ & G1/G6 PASS (high-$\omega$ lossy) \\
+XII-D: $L_1$ Error Certificate & Shadow: $13.7\%$ underest. & $0.00\%$ underest., $\eta_{\mathrm{med}}=3.80\times$ & G4 PASS (local bound only) \\
+XII-G: Schedule-Stable $\beta$ & Free: $0.1807$ err, 38 flips & Smooth-gated: $0.0192$ err, 0 flips, $4.79$s & G7 PASS ($5.5\times$ faster) \\
+XII-H: Incommensurate Adj. & Cont. Euler: $0.55\%\text{--}186.3\%$ & Discrete ETD-RK2: $\le 1.116 \times 10^{-13}$ vs autograd & G3 PASS (2D/3D/5D) \\
+XII-I: Revolve ($N=500, C=4$) & Full replay: $2125.0$ KB & $42.5$ KB ($50.0\times$ less), err $1.430 \times 10^{-15}$ & G3/G6 PASS (compute trade-off) \\
+XII-K: VDP / Duffing ($N=2000$) & GL-4 ($K=64$): $1.33$ / $1.30$ ms & Hybrid+IR ($K=17$): $0.70$ / $0.76$ ms & G5 MIXED (fixed Hybrid wins) \\
+XII-K: Lorenz ($\beta=0.99, N=10^4$) & GL-4 ($K=64$): short err $45.8$ & Hybrid+IR ($K=17$): $3.183 \times 10^{-2}$ ($1439\times$) & G2 PASS (energy $2.781 \times 10^{-5}$) \\
+XII-K: Horizon ($N=10^6$, Rust) & Output traj: $15.26$ MB & $384.47$ ms ($2.60$M steps/s), $1160$ B work & G6/G8 PASS \\
+\bottomrule
+\end{tabular}

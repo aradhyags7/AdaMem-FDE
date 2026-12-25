@@ -18,11 +18,11 @@ def test_claims_manifest_exists():
     assert manifest_path.exists(), "claims_manifest.json must exist"
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = json.load(f)
-    assert len(manifest) >= 170, f"Expected at least 170 claims, got {len(manifest)}"
+    assert len(manifest) >= 220, f"Expected at least 220 claims, got {len(manifest)}"
 
 
 def test_generated_tables_exist():
-    for table_num in [2, 3, 4, 5, 6, 7, 8]:
+    for table_num in [2, 3, 4, 5, 6, 7, 8, 9]:
         tex_path = GEN_TABLES / f"table{table_num}.tex"
         assert tex_path.exists(), f"table{table_num}.tex must exist"
         content = tex_path.read_text(encoding="utf-8")
@@ -95,3 +95,16 @@ def test_phase11_table8_matches_raw_json():
     vdp_cont = p11b["vdp_stiff"]["err_existing_continuous_vs_autograd"] * 100.0
     assert f"{err_fin:.2f}\\%" in t8
     assert f"{vdp_cont:.2f}\\%" in t8
+
+
+def test_phase12_table9_matches_raw_json():
+    """Verify Table 9 cells and gates trace directly to results/phase12*.json."""
+    t9 = (GEN_TABLES / "table9.tex").read_text(encoding="utf-8")
+    p12k = json.loads((ROOT / "results" / "phase12k_benchmarks.json").read_text(encoding="utf-8"))
+    p12g = json.loads((ROOT / "results" / "phase12g_schedule_stable.json").read_text(encoding="utf-8"))
+    n1m = next(r for r in p12k["b5_horizon_scaling"] if r["N"] == 1000000)
+    assert f"{n1m['median_ms']:.2f}" in t9
+    assert f"${n1m['working_mem_bytes']}$ B" in t9
+    assert f"{p12g['strategies']['smooth_gated']['beta_abs_err']:.4f}" in t9
+    assert "G2 MIXED" in t9
+    assert "G5 MIXED" in t9

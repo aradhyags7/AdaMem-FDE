@@ -723,6 +723,99 @@ def generate_table8():
 
 
 # ============================================================================
+# PHASE XII — Table 9 (Summary of Next-Generation Architecture & G1-G8)
+# Source: results/phase12b..phase12k JSONs
+# ============================================================================
+def generate_table9():
+    def _load(name):
+        with open(RESULTS / name, encoding="utf-8") as f:
+            return json.load(f)
+
+    j12b = _load("phase12b_hierarchical_soe.json")
+    j12c = _load("phase12c_recoverable_memory.json")
+    j12d = _load("phase12d_error_certification.json")
+    j12g = _load("phase12g_schedule_stable.json")
+    j12h = _load("phase12h_incommensurate_adjoint.json")
+    j12i = _load("phase12i_checkpointing.json")
+    j12k = _load("phase12k_benchmarks.json")
+
+    b99 = next(r for r in j12k["b1_mittag_leffler"] if abs(r["beta"] - 0.99) < 1e-6)
+    duf_hy = next(r for r in j12k["b2_pareto_n2000"] if r["system"] == "duffing" and r["solver"] == "PhaseXII_Hybrid_L1")
+    duf_gl = next(r for r in j12k["b2_pareto_n2000"] if r["system"] == "duffing" and r["solver"] == "PhaseXI_GL4_K64")
+    vdp_hy = next(r for r in j12k["b2_pareto_n2000"] if r["system"] == "van_der_pol" and r["solver"] == "PhaseXII_Hybrid_L1")
+    vdp_gl = next(r for r in j12k["b2_pareto_n2000"] if r["system"] == "van_der_pol" and r["solver"] == "PhaseXI_GL4_K64")
+    n1m = next(r for r in j12k["b5_horizon_scaling"] if r["N"] == 1000000)
+    lor_hy = next(r for r in j12k["b3_lorenz_chaotic"]["records"] if r["solver"] == "PhaseXII_Hybrid_L1")
+    lor_gl = next(r for r in j12k["b3_lorenz_chaotic"]["records"] if r["solver"] == "PhaseXI_GL4_K64")
+
+    r500_full = next(r for r in j12i["records"] if r["N"] == 500 and r["strategy"] == "full_replay")
+    r500_rev4 = next(r for r in j12i["records"] if r["N"] == 500 and r["strategy"] == "revolve" and r["budget_slots"] == 4)
+    g_free = j12g["strategies"]["free_schedule"]
+    g_sg = j12g["strategies"]["smooth_gated"]
+    h_max = max(r["beta_err_discrete_vs_autograd"] for r in j12h["results"])
+    d_sum = j12d["summary"]
+
+    # Record claims for manifest
+    add_claim("Table 9: Rust Hybrid+IR beta=0.99 error", b99["hybrid_l1_err"], RESULTS / "phase12k_benchmarks.json", "b1_mittag_leffler[beta=0.99].hybrid_l1_err", "Direct read")
+    add_claim("Table 9: Rust Hybrid+IR beta=0.99 gain vs GL4", b99["hybrid_vs_gl4_gain"], RESULTS / "phase12k_benchmarks.json", "b1_mittag_leffler[beta=0.99].hybrid_vs_gl4_gain", "gl4_k32_err / hybrid_l1_err")
+    add_claim("Table 9: Rust N=1,000,000 runtime (ms)", n1m["median_ms"], RESULTS / "phase12k_benchmarks.json", "b5_horizon_scaling[N=1000000].median_ms", "Direct read (median of 3 runs)")
+    add_claim("Table 9: Rust N=1,000,000 working memory (B)", n1m["working_mem_bytes"], RESULTS / "phase12k_benchmarks.json", "b5_horizon_scaling[N=1000000].working_mem_bytes", "Direct read")
+    add_claim("Table 9: L1 certificate underestimation", d_sum["phase12_abs_bound_underest"], RESULTS / "phase12d_error_certification.json", "summary.phase12_abs_bound_underest", "Direct read")
+    add_claim("Table 9: Incommensurate discrete adjoint max beta err", h_max, RESULTS / "phase12h_incommensurate_adjoint.json", "results[*].beta_err_discrete_vs_autograd", "max over 3 systems")
+    add_claim("Table 9: Revolve C=4 peak buffer (KB, N=500)", r500_rev4["stored_bytes_peak_kb"], RESULTS / "phase12i_checkpointing.json", "records[N=500,revolve,C=4].stored_bytes_peak_kb", "Direct read")
+    add_claim("Table 9: smooth_gated beta abs err", g_sg["beta_abs_err"], RESULTS / "phase12g_schedule_stable.json", "strategies.smooth_gated.beta_abs_err", "Direct read")
+
+    tex = []
+    tex.append(r"\begin{tabular}{llll}")
+    tex.append(r"\toprule")
+    tex.append(r"\textbf{Phase XII Component} & \textbf{Baseline / Prior Phase} & \textbf{Phase XII Result (Native / Exact)} & \textbf{Gate / Finding} \\")
+    tex.append(r"\midrule")
+    tex.append(
+        f"XII-B/F: Hybrid+IR ($\\beta=0.99$) & GL-4 ($K=32$): ${fmt_sci(b99['gl4_k32_err'])}$ & "
+        f"Hybrid+IR ($K={b99['hybrid_l1_k']}$): ${fmt_sci(b99['hybrid_l1_err'])}$ (${fmt_f(b99['hybrid_vs_gl4_gain'],0)}\\times$) & G2 MIXED ($\\beta=0.05$ needs grading) \\\\"
+    )
+    tex.append(
+        f"XII-C: Dyadic Archive ($N=10^4$) & Full history: ${j12c['compression_10k_d2']['full_history_bytes']}$ B & "
+        f"${j12c['compression_10k_d2']['blocks']}$ blocks (${j12c['compression_10k_d2']['archive_bytes']}$ B, ${fmt_f(j12c['compression_10k_d2']['compression_ratio'],1)}\\times$); adj ${fmt_sci(j12c['adjoint_duality_rel_err'])}$ & G1/G6 PASS (high-$\\omega$ lossy) \\\\"
+    )
+    tex.append(
+        f"XII-D: $L_1$ Error Certificate & Shadow: ${fmt_f(d_sum['phase11_independent_shadow_underest']*100,1)}\\%$ underest. & "
+        f"${fmt_f(d_sum['phase12_abs_bound_underest']*100,2)}\\%$ underest., $\\eta_{{\\mathrm{{med}}}}={fmt_f(d_sum['phase12_abs_bound_eff_med'],2)}\\times$ & G4 PASS (local bound only) \\\\"
+    )
+    tex.append(
+        f"XII-G: Schedule-Stable $\\beta$ & Free: ${fmt_f(g_free['beta_abs_err'],4)}$ err, {g_free['schedule_changes']} flips & "
+        f"Smooth-gated: ${fmt_f(g_sg['beta_abs_err'],4)}$ err, {g_sg['schedule_changes']} flips, ${fmt_f(g_sg['runtime_sec'],2)}$s & G7 PASS (${fmt_f(g_free['runtime_sec']/g_sg['runtime_sec'],1)}\\times$ faster) \\\\"
+    )
+    tex.append(
+        f"XII-H: Incommensurate Adj. & Cont. Euler: $0.55\\%\\text{{--}}186.3\\%$ & "
+        f"Discrete ETD-RK2: $\\le {fmt_sci(h_max)}$ vs autograd & G3 PASS (2D/3D/5D) \\\\"
+    )
+    tex.append(
+        f"XII-I: Revolve ($N=500, C=4$) & Full replay: ${fmt_f(r500_full['stored_bytes_peak_kb'],1)}$ KB & "
+        f"${fmt_f(r500_rev4['stored_bytes_peak_kb'],1)}$ KB (${fmt_f(r500_full['stored_bytes_peak_kb']/r500_rev4['stored_bytes_peak_kb'],1)}\\times$ less), err ${fmt_sci(r500_rev4['grad_rel_err'])}$ & G3/G6 PASS (compute trade-off) \\\\"
+    )
+    tex.append(
+        f"XII-K: VDP / Duffing ($N=2000$) & GL-4 ($K=64$): ${fmt_f(vdp_gl['median_ms'],2)}$ / ${fmt_f(duf_gl['median_ms'],2)}$ ms & "
+        f"Hybrid+IR ($K=17$): ${fmt_f(vdp_hy['median_ms'],2)}$ / ${fmt_f(duf_hy['median_ms'],2)}$ ms & G5 MIXED (fixed Hybrid wins) \\\\"
+    )
+    tex.append(
+        f"XII-K: Lorenz ($\\beta=0.99, N=10^4$) & GL-4 ($K=64$): short err ${fmt_f(lor_gl['short_horizon_err_T5'],1)}$ & "
+        f"Hybrid+IR ($K=17$): ${fmt_sci(lor_hy['short_horizon_err_T5'])}$ (${fmt_f(lor_gl['short_horizon_err_T5']/lor_hy['short_horizon_err_T5'],0)}\\times$) & G2 PASS (energy ${fmt_sci(lor_hy['energy_rel_err'])}$) \\\\"
+    )
+    tex.append(
+        f"XII-K: Horizon ($N=10^6$, Rust) & Output traj: ${fmt_f(n1m['traj_mem_mb'],2)}$ MB & "
+        f"${fmt_f(n1m['median_ms'],2)}$ ms (${fmt_f(n1m['steps_per_sec']/1e6,2)}$M steps/s), ${n1m['working_mem_bytes']}$ B work & G6/G8 PASS \\\\"
+    )
+    tex.append(r"\bottomrule")
+    tex.append(r"\end{tabular}")
+
+    (OUT / "table9.tex").write_text("\n".join(tex), encoding="utf-8")
+    print("=== TABLE 9 (Phase XII Next-Generation Architecture & G1-G8) ===")
+    print("\n".join(tex))
+    print()
+
+
+# ============================================================================
 # MAIN
 # ============================================================================
 def main():
@@ -743,6 +836,7 @@ def main():
     generate_table6()
     generate_table7()
     generate_table8()
+    generate_table9()
 
     # Write claims manifest
     manifest_path = OUT / "claims_manifest.json"

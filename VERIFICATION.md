@@ -236,3 +236,24 @@ All 20 Phase XI audit claims (within the 216 total entries of `paper/generated_t
 | XI-F: Duffing NN Fixed $K=32$ Step Time | `127.8 ms` | `results/phase11f_neural_training.json` | `task1_duffing_neural_training.DirectAutograd_FixedK32.step_ms_median` |
 | XI-F: Duffing NN Discrete Adj Step Time | `273.3 ms` | `results/phase11f_neural_training.json` | `task1_duffing_neural_training.Adaptive_DiscreteAdjoint.step_ms_median` |
 | XI-F: Rust `dyadic_generate` Setup Speedup | `93.0x` (`3.30 us` vs `306.95 us`) | `results/phase11f_neural_training.json` | `task3_rust_boundary_breakdown.soe_setup_rust_speedup` |
+
+
+---
+
+## 5. Phase XII Next-Generation Architecture & Acceptance Gates (Table 9)
+
+All Phase XII cells in `paper/generated_tables/table9.tex` and `paper/generated_tables/claims_manifest.json` (**224 total verified claims**) are generated directly from `results/phase12*.json` via `scripts/generate_paper_tables.py`:
+
+| Milestone | Source JSON | Key Verified Metric | Acceptance Gate |
+| :--- | :--- | :--- | :--- |
+| XII-B/F: Hybrid+IR (`beta=0.99`) | `results/phase12k_benchmarks.json` | `1.215e-05` (`35,092x` vs GL-4, `20,659x` vs McLean Pure); `beta=0.05` fails on uniform mesh | **G2 MIXED** |
+| XII-C: Dyadic Archive (`N=10^4`) | `results/phase12c_recoverable_memory.json` | `5` blocks (`400 B` vs `160,016 B`, `400.0x`), adjoint duality `1.533e-15` | **G1/G6 PASS** |
+| XII-D: O(1) L1 Certificate | `results/phase12d_error_certification.json` | `0.00%` underestimation (median `eta=3.80x`; local bound only) | **G4 PASS** |
+| XII-E: Cost-Aware Controller | `results/phase12e_cost_aware_controller.json` | Burst churn `48/47 -> 2/1` (`784 -> 2` violations) | **G5 MIXED** |
+| XII-G: Schedule-Stable Training | `results/phase12g_schedule_stable.json` | `smooth_gated`: `0` flips, `beta` err `0.0192`, loss `9.11e-06`, `4.79s` | **G7 PASS** |
+| XII-H: Incommensurate Discrete Adj. | `results/phase12h_incommensurate_adjoint.json` | Max error vs autograd `1.116e-13` (2D FHN, 3D Lorenz, 5D Neural) | **G3 PASS** |
+| XII-I: Checkpointing (`N=500, C=4`) | `results/phase12i_checkpointing.json` | Revolve peak buffer `42.5 KB` (`50.0x` < `2,125.0 KB`), grad err `1.430e-15` | **G3/G6 PASS** |
+| XII-K: Extreme Horizon (`N=10^6`) | `results/phase12k_benchmarks.json` | `384.47 ms` (`2.60M steps/s`), `1,160 B` working memory vs `15.26 MB` traj | **G6/G8 PASS** |
+| XII-K: Chaotic Lorenz (`beta=0.99`) | `results/phase12k_benchmarks.json` | Short err `3.183e-02` (`1,439x` < GL-4), energy rel err `2.781e-05` | **G2 PASS** |
+
+**Test Suite Totals Verified:** `14/14` pure-Rust (`adamem-core`) tests passing; `77/77` Python (`pytest`) tests passing.

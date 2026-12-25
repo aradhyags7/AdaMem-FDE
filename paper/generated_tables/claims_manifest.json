@@ -1513,5 +1513,61 @@
     "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase11f_neural_training.json",
     "source_field": "task3_rust_boundary_breakdown.soe_setup_rust_speedup",
     "computation": "Direct read/unit-scaled"
+  },
+  {
+    "claim": "Table 9: Rust Hybrid+IR beta=0.99 error",
+    "value": 1.2146547198166324e-05,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12k_benchmarks.json",
+    "source_field": "b1_mittag_leffler[beta=0.99].hybrid_l1_err",
+    "computation": "Direct read"
+  },
+  {
+    "claim": "Table 9: Rust Hybrid+IR beta=0.99 gain vs GL4",
+    "value": 35092.38241503535,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12k_benchmarks.json",
+    "source_field": "b1_mittag_leffler[beta=0.99].hybrid_vs_gl4_gain",
+    "computation": "gl4_k32_err / hybrid_l1_err"
+  },
+  {
+    "claim": "Table 9: Rust N=1,000,000 runtime (ms)",
+    "value": 384.4722000649199,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12k_benchmarks.json",
+    "source_field": "b5_horizon_scaling[N=1000000].median_ms",
+    "computation": "Direct read (median of 3 runs)"
+  },
+  {
+    "claim": "Table 9: Rust N=1,000,000 working memory (B)",
+    "value": 1160,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12k_benchmarks.json",
+    "source_field": "b5_horizon_scaling[N=1000000].working_mem_bytes",
+    "computation": "Direct read"
+  },
+  {
+    "claim": "Table 9: L1 certificate underestimation",
+    "value": 0.0,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12d_error_certification.json",
+    "source_field": "summary.phase12_abs_bound_underest",
+    "computation": "Direct read"
+  },
+  {
+    "claim": "Table 9: Incommensurate discrete adjoint max beta err",
+    "value": 1.1163465409247534e-13,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12h_incommensurate_adjoint.json",
+    "source_field": "results[*].beta_err_discrete_vs_autograd",
+    "computation": "max over 3 systems"
+  },
+  {
+    "claim": "Table 9: Revolve C=4 peak buffer (KB, N=500)",
+    "value": 42.5,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12i_checkpointing.json",
+    "source_field": "records[N=500,revolve,C=4].stored_bytes_peak_kb",
+    "computation": "Direct read"
+  },
+  {
+    "claim": "Table 9: smooth_gated beta abs err",
+    "value": 0.019224555492401096,
+    "source_file": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AdaMem-FDE\\results\\phase12g_schedule_stable.json",
+    "source_field": "strategies.smooth_gated.beta_abs_err",
+    "computation": "Direct read"
   }
 ]

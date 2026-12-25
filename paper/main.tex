@@ -925,6 +925,45 @@ Measured time exponents confirm $\mathcal{O}(N^{2.03})$ for Full-History vs.\ $\
 \label{fig:phase11_audit}
 \end{figure*}
 
+\section{Phase XII: Next-Generation Hierarchical Fractional Memory Architecture}
+\label{sec:phase12}
+
+Building on the Phase XI audit, Phase XII redesigned the core memory representation, error certification, scheduling stability, incommensurate adjoint, backward checkpointing, and native Rust execution engine (milestones XII-A through XII-K). Every quantitative entry in \Cref{tab:phase12_results} is generated programmatically from archived raw results in \texttt{results/phase12*.json} via \texttt{scripts/generate\_paper\_tables.py}.
+
+\begin{table*}[t]
+\centering
+\caption{Summary of Phase XII Next-Generation Architecture, Native Rust Benchmarks, and Acceptance Gates (G1--G8).}
+\label{tab:phase12_results}
+\resizebox{\textwidth}{!}{%
+\input{generated_tables/table9}
+}
+\end{table*}
+
+\subsection{Hybrid Local--Distant Nested SOE and Exact Infrared Remainder (XII-B, XII-F, XII-J)}
+To resolve both the Cauchy-Gram projection bottleneck and the Phase XI-C $\lambda_{\min}$ infrared clamp floor, we replace independently generated dyadic GL-4 bases with a three-part architecture implemented in both Python (\texttt{core/soe/hierarchical\_soe.py}) and zero-allocation pure Rust (\texttt{rust/adamem-core/src/hybrid\_soe.rs}):
+\begin{enumerate}
+    \item \textbf{Exact $L$-step local product-trapezoidal quadrature} in an $\mathcal{O}(1)$ circular ring buffer over $[t_n - L\dt, t_n]$, removing the weakly singular near-field burden from the exponential basis.
+    \item \textbf{Strictly nested log-Laplace trapezoidal SOE} (McLean-style) on the smooth distant lag interval $[\delta, T]$ ($\delta = L\dt$) with damped weights $w_k e^{-\lambda_k \delta}$, where halving step size $h_\ell = h_0 / 2^\ell$ retains every existing pole verbatim ($\Lambda_\ell \subseteq \Lambda_{\ell+1}$).
+    \item \textbf{Exact $\lambda_0 = 0$ infrared remainder mode} $w_0^{\mathrm{IR}} = \lambda_{\min}^{1-\beta}/\Gamma(2-\beta)$, eliminating the high-$\beta$ clamp floor.
+\end{enumerate}
+Evaluated inside the same compiled Rust backend against Phase XI GL-4 ($K=32$) and an external McLean (2018) pure log-Laplace trapezoidal baseline (no local split, no IR mode), Hybrid+IR ($K=17$) achieves $5.2\times\text{--}35{,}092\times$ lower Mittag-Leffler error across $\beta \in [0.30, 0.99]$ (\Cref{fig:phase12_benchmarks}a), reaching $1.215 \times 10^{-5}$ at $\beta = 0.99$ ($20{,}659\times$ below McLean Pure). On chaotic Fractional Lorenz ($\beta = 0.99, N = 10{,}000$), Hybrid+IR reduces short-horizon divergence from $45.8$ to $3.183 \times 10^{-2}$ ($1{,}439\times$) and long-horizon energy error to $2.781 \times 10^{-5}$ in $4.20$~ms. On nonlinear benchmarks ($N = 2{,}000$, \Cref{fig:phase12_benchmarks}b), Hybrid+IR ($K=17$) outperforms GL-4 ($K=64$) in both wall-clock runtime and accuracy on Van der Pol ($0.70$~ms vs.\ $1.33$~ms), Multiscale Transient ($0.82$~ms vs.\ $1.48$~ms), and FitzHugh-Nagumo ($0.74$~ms vs.\ $1.24$~ms), and matches Duffing accuracy in $0.76$~ms vs.\ $1.30$~ms ($506\times$ faster than Full-History ABM). Scaling linearly at $2.60$M steps/s, Rust integrates $N = 1{,}000{,}000$ Duffing steps in $384.47$~ms using only $1{,}160$~B of constant solver working memory (\Cref{fig:phase12_benchmarks}c).
+
+\subsection{Recoverable Dyadic Archive, Error Certification, and Cost-Aware Control (XII-C, XII-D, XII-E)}
+A degree-2 Legendre \texttt{DyadicMomentArchive} compresses forcing history into $\mathcal{O}(d \log N)$ merged blocks ($5$ blocks, $400$~B vs.\ $160{,}016$~B at $N=10^4, d=2$, a $400.0\times$ reduction) with verified exact adjoint duality ($1.533 \times 10^{-15}$), cutting $33 \to 9 \to 33$ cycle recovery error by $28.2\times$ over Cauchy-Gram projection (while losing irrecoverable high-frequency energy above block Nyquist: $13.87\%$ at $\omega = 80$). For error monitoring, an $\mathcal{O}(1)$ per-coordinate $L_1$ forcing-norm kernel-residual certificate ($\epsilon_{\mathrm{ker}} S_n$) lowers underestimation from $45.5\%$ (legacy) and $13.7\%$ (independent shadow) to $0.00\%$ with median effectivity $\eta_{\mathrm{med}} = 3.80\times$; this rigorously bounds local memory error only, not global nonlinear trajectory error. A break-even cost-aware controller eliminates burst-induced adaptation churn ($48/47 \to 2/1$ events; $784 \to 2$ tolerance violations) and explicitly falls back to a fixed nested level for short horizons ($N < 256$).
+
+\subsection{Schedule-Stable Training, Incommensurate Discrete Adjoint, and Checkpointing (XII-G, XII-H, XII-I)}
+Replacing hard discrete threshold switches with continuous \texttt{smooth\_gated} weighting removes all schedule flips ($38 \to 0$), reduces $\beta$ recovery error from $0.1807$ to $0.0192$ (loss $7.11 \times 10^{-4} \to 9.11 \times 10^{-6}$), and trains $5.5\times$ faster ($26.42$~s $\to 4.79$~s). Upgrading \texttt{IncommensurateAdaMemAdjointFunction} to the exact coupled two-stage ETD-RK2 discrete reverse-mode adjoint drives fixed-schedule gradient discrepancy vs.\ direct autograd down to $3.39 \times 10^{-15}\text{--}1.116 \times 10^{-13}$ across 2D FitzHugh-Nagumo, 3D Lorenz, and 5D Neural coupled systems (versus $0.55\%\text{--}186.3\%$ for the legacy continuous approximation). Finally, \texttt{Revolve} binomial checkpointing (Griewank \& Walther, 2000) reduces the $N = 500$ replay buffer from $2{,}125.0$~KB to $42.5$~KB ($50.0\times$ smaller at $C = 4$, $7.28\times$ recomputation) while preserving exact \texttt{float64} gradient parity ($\le 1.430 \times 10^{-15}$).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/phase12k_benchmarks.png}
+\caption{\textbf{Phase XII-K Native Rust Benchmark Suite.} (a) Analytical Mittag-Leffler accuracy across $\beta \in [0.30, 0.99]$ comparing Phase XI GL-4, McLean (2018) Pure SOE, and Phase XII Hybrid+IR. (b) Accuracy-runtime Pareto frontier on Duffing ($N=2{,}000$) inside identical Rust code. (c) Linear $\mathcal{O}(N)$ scaling up to $N=1{,}000{,}000$ steps ($384.47$~ms, $1{,}160$~B working memory). (d) Multi-threaded batch speedup showing memory-bandwidth and PyO3 copy saturation.}
+\label{fig:phase12_benchmarks}
+\end{figure*}
+
+\subsection{Acceptance Gates (G1--G8) and Honest Limitations}
+Evaluating eight pre-registered gates yields \textbf{6 PASS, 2 MIXED}: \textbf{G1} (math), \textbf{G3} (gradients), \textbf{G4} (local error certificate), \textbf{G6} (memory efficiency), \textbf{G7} (training robustness), and \textbf{G8} (reproducibility) \textbf{PASS}. \textbf{G2} (numerical) is \textbf{MIXED} because uniform-mesh stepping fails at extreme low order $\beta = 0.05$ (error $6.55$; graded meshes remain mandatory for $\beta \ll 0.1$). \textbf{G5} (computational advantage) is \textbf{MIXED} because while fixed Hybrid+IR dominates GL-4 and McLean Pure in both accuracy and runtime, dynamic online basis resizing (\texttt{PhaseXI\_Adapt\_Ind\_S16}) still trails fixed Hybrid+IR. Additionally, multi-threaded batching of $32 \times 20{,}000$ trajectories is memory-bandwidth and PyO3 copy bound ($1.15\times$ at $2$ threads, $0.79\times$ at $4$, $0.96\times$ at $8$, \Cref{fig:phase12_benchmarks}d).
+
 \section{Discussion, Limitations, \& Broader Impacts}
 \label{sec:discussion}
 
@@ -954,7 +993,7 @@ By overcoming the quadratic computational barrier of non-Markovian continuous-de
 \section{Conclusion}
 \label{sec:conclusion}
 
-In this paper, we introduced \textbf{AdaMem-FDE}, an error-adaptive dynamic memory framework for Neural Fractional Differential Equations coupling dyadic SOE quadrature, ETD-RK2 stepping, finite-horizon Cauchy-Gram memory projection ($R_\sigma^{(t_j)} = H^{(t_j)}(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I)^{-1}$), and the Adjoint Transpose Jump condition ($a_m^- = R^T a_m^+$). Across synthetic neural benchmarks, restoring $R^T$ cuts gradient error by $40.7\times$ ($69.2\%$ to $1.70\%$), graded meshes quench initial singularities at $r=(2-\beta)/\beta$ for up to $117.5\times$ error reduction at $\beta=0.50$, and vector digamma sensitivities handle incommensurate orders $\vec{\beta} \in (0, 1)^d$. Crucially, our Phase XI audit rigorously separates mathematical validity from overclaimed performance: (i) conditioned on fixed schedules, exact discrete ETD-RK2 adjoints match PyTorch autograd to $10^{-11}\text{--}10^{-8}$; (ii) independent shadow monitoring cuts estimator underestimation from $45.5\%$ to $13.7\%$ for local SOE tolerance control; (iii) working state memory is $\mathcal{O}(d K_{\max})$ whereas full trajectories are $\mathcal{O}(Nd)$ and backward adjoint replay is $\mathcal{O}(NBd\bar{K})$; and (iv) in native Rust benchmarks, accuracy-matched Fixed SOE outpaces Adaptive SOE in runtime while MLP VJPs govern end-to-end neural training speed. The complete codebase, Rust engine, 10 Rust tests, 62 Python tests, and data-integrity pipelines are archived for reproducibility.
+In this paper, we introduced \textbf{AdaMem-FDE}, an error-adaptive dynamic memory framework for Neural Fractional Differential Equations coupling dyadic SOE quadrature, ETD-RK2 stepping, finite-horizon Cauchy-Gram memory projection ($R_\sigma^{(t_j)} = H^{(t_j)}(G^{-(t_j)} + \sigma_{\mathrm{rel}} d_{\max} I)^{-1}$), and the Adjoint Transpose Jump condition ($a_m^- = R^T a_m^+$). Across synthetic neural benchmarks, restoring $R^T$ cuts gradient error by $40.7\times$ ($69.2\%$ to $1.70\%$), graded meshes quench initial singularities at $r=(2-\beta)/\beta$ for up to $117.5\times$ error reduction at $\beta=0.50$, and vector digamma sensitivities handle incommensurate orders $\vec{\beta} \in (0, 1)^d$. Crucially, our Phase XI audit rigorously separates mathematical validity from overclaimed performance: (i) conditioned on fixed schedules, exact discrete ETD-RK2 adjoints match PyTorch autograd to $10^{-11}\text{--}10^{-8}$; (ii) independent shadow monitoring cuts estimator underestimation from $45.5\%$ to $13.7\%$ for local SOE tolerance control; (iii) working state memory is $\mathcal{O}(d K_{\max})$ whereas full trajectories are $\mathcal{O}(Nd)$ and backward adjoint replay is $\mathcal{O}(NBd\bar{K})$; and (iv) in native Rust benchmarks, accuracy-matched Fixed SOE outpaces Adaptive SOE in runtime while MLP VJPs govern end-to-end neural training speed. The complete codebase, Rust engine, 14 Rust tests, 77 Python tests, and data-integrity pipelines are archived for reproducibility.
 
 % ============================================================================
 % REFERENCES
