@@ -1,0 +1,7 @@
+[package]
+name = "adamem-core"
+version = "0.1.0"
+edition = "2021"
+description = "Pure Rust numerical engine for AdaMem-FDE (Error-Adaptive Fractional Differential Equations)"
+
+[dependencies]
