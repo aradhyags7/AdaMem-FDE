@@ -1,0 +1,113 @@
+{
+  "beta": 0.75,
+  "T": 6.0,
+  "N": 600,
+  "recovery_cycle_table": {
+    "localized_early_pulse": {
+      "num_archive_blocks": 4,
+      "archive_bytes": 224,
+      "zero_pad_state_err": 0.855418825300277,
+      "zero_pad_conv_err": 0.7376237878862909,
+      "gram_state_err": 0.0025315315429249663,
+      "gram_conv_err": 0.0031615374505813867,
+      "archive_cycle_state_err": 0.0031204663713692974,
+      "archive_cycle_conv_err": 0.0070819447257078035,
+      "archive_full_state_err": 0.003141365697461229
+    },
+    "localized_late_pulse": {
+      "num_archive_blocks": 4,
+      "archive_bytes": 224,
+      "zero_pad_state_err": 0.8560081051968048,
+      "zero_pad_conv_err": 0.7630755389245785,
+      "gram_state_err": 0.0061842429416792515,
+      "gram_conv_err": 0.01582282636122537,
+      "archive_cycle_state_err": 0.002404703173445267,
+      "archive_cycle_conv_err": 0.003499875478438708,
+      "archive_full_state_err": 0.002547659062806678
+    },
+    "high_freq_oscillation": {
+      "num_archive_blocks": 4,
+      "archive_bytes": 224,
+      "zero_pad_state_err": 0.8834295717662654,
+      "zero_pad_conv_err": 0.7748763420781726,
+      "gram_state_err": 0.14543669288424066,
+      "gram_conv_err": 0.09584593885059611,
+      "archive_cycle_state_err": 0.016227654119100935,
+      "archive_cycle_conv_err": 0.0004987467730212363,
+      "archive_full_state_err": 0.016604356065690763
+    },
+    "chirp_accelerating": {
+      "num_archive_blocks": 4,
+      "archive_bytes": 224,
+      "zero_pad_state_err": 0.8554740618804156,
+      "zero_pad_conv_err": 0.7424160888541045,
+      "gram_state_err": 0.0051925497552779264,
+      "gram_conv_err": 0.00856836021690692,
+      "archive_cycle_state_err": 0.0009759176508696727,
+      "archive_cycle_conv_err": 0.001130836586889764,
+      "archive_full_state_err": 0.0010211968229999321
+    },
+    "multiscale_transient": {
+      "num_archive_blocks": 4,
+      "archive_bytes": 224,
+      "zero_pad_state_err": 0.8549912230435697,
+      "zero_pad_conv_err": 0.7419655805238873,
+      "gram_state_err": 0.0002451608235756743,
+      "gram_conv_err": 9.302733948311096e-05,
+      "archive_cycle_state_err": 0.0001176459688406256,
+      "archive_cycle_conv_err": 0.00024190852130639415,
+      "archive_full_state_err": 0.00011964719514541681
+    },
+    "smooth_decay": {
+      "num_archive_blocks": 4,
+      "archive_bytes": 224,
+      "zero_pad_state_err": 0.8550794741847886,
+      "zero_pad_conv_err": 0.7411000071646905,
+      "gram_state_err": 0.00042408081464447614,
+      "gram_conv_err": 0.00014854400639958122,
+      "archive_cycle_state_err": 0.00021863387329237985,
+      "archive_cycle_conv_err": 0.0004599916464458439,
+      "archive_full_state_err": 0.00022227039067463294
+    }
+  },
+  "high_freq_loss_limit": [
+    {
+      "omega": 2.0,
+      "state_rel_err": 0.056758641231056374,
+      "conv_rel_err": 0.04738975014191089
+    },
+    {
+      "omega": 5.0,
+      "state_rel_err": 0.02255325331886327,
+      "conv_rel_err": 0.09797494085975014
+    },
+    {
+      "omega": 10.0,
+      "state_rel_err": 0.008233760814374245,
+      "conv_rel_err": 0.009456784226620689
+    },
+    {
+      "omega": 20.0,
+      "state_rel_err": 0.018191391162082165,
+      "conv_rel_err": 0.015177234167711828
+    },
+    {
+      "omega": 40.0,
+      "state_rel_err": 0.019570743924639724,
+      "conv_rel_err": 0.051391590909713486
+    },
+    {
+      "omega": 80.0,
+      "state_rel_err": 0.03774739351835255,
+      "conv_rel_err": 0.13865060389956593
+    }
+  ],
+  "adjoint_duality_rel_err": 1.5325650076114454e-15,
+  "compression_10k_d2": {
+    "blocks": 5,
+    "archive_bytes": 400,
+    "full_history_bytes": 160016,
+    "compression_ratio": 400.04,
+    "python_push_ms": 344.0901000285521
+  }
+}
