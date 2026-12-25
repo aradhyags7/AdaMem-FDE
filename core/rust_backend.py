@@ -60,4 +60,25 @@ def resolve_builtin_system(f: Callable[..., Any]) -> Optional[Tuple[str, Dict[st
                 "beta_l": float(owner.beta_L),
             },
         )
+    if name == "FractionalFitzHughNagumo":
+        return (
+            "fitzhugh_nagumo",
+            {
+                "a": float(owner.a),
+                "b": float(owner.b),
+                "tau": float(owner.tau),
+                "i_ext": float(owner.i_ext),
+            },
+        )
+    if name == "MultiscaleTransient":
+        return (
+            "multiscale_transient",
+            {
+                "decay_rate": float(owner.decay_rate),
+                "burst_amp": float(owner.burst_amp),
+                "burst_center": float(owner.burst_center),
+                "burst_width": float(owner.burst_width),
+                "burst_freq": float(owner.burst_freq),
+            },
+        )
     return None

@@ -121,6 +121,7 @@ impl FullHistoryFDESolver {
 pub struct FixedSOEFDESolver {
     pub beta: f64,
     pub num_modes: usize,
+    pub tol: f64,
     pub delta_t: Option<f64>,
     pub t_horizon: Option<f64>,
     pub soe_weights: Option<SOEWeights>,
@@ -131,10 +132,16 @@ impl FixedSOEFDESolver {
         Self {
             beta,
             num_modes,
+            tol: 1e-4,
             delta_t: None,
             t_horizon: None,
             soe_weights: None,
         }
+    }
+
+    pub fn with_tol(mut self, tol: f64) -> Self {
+        self.tol = tol;
+        self
     }
 
     pub fn solve<F: VectorField>(
@@ -160,7 +167,7 @@ impl FixedSOEFDESolver {
             let dt_ref = self.delta_t.unwrap_or(dt_min);
             let t_ref = self.t_horizon.unwrap_or(t_span);
             let gen = DyadicSOEGenerator::new(4);
-            self.soe_weights = Some(gen.generate(self.beta, dt_ref, t_ref, 1e-4, Some(self.num_modes)));
+            self.soe_weights = Some(gen.generate(self.beta, dt_ref, t_ref, self.tol, Some(self.num_modes)));
         }
 
         let soe = self.soe_weights.as_ref().unwrap();
@@ -244,6 +251,11 @@ pub struct SolverSolution {
     pub avg_modes: f64,
     pub max_modes: usize,
     pub num_adaptations: usize,
+    pub num_expansions: usize,
+    pub num_prunes: usize,
+    pub total_mode_updates: usize,
+    pub estimator_time_ns: u64,
+    pub projection_time_ns: u64,
     pub m_history: Vec<Vec<f64>>,
 }
 
@@ -258,9 +270,12 @@ pub struct AdaptiveSOEFDESolver {
     pub prune_ratio: f64,
     pub patience: usize,
     pub estimator_mode: String,
+    pub transition_mode: String,
     pub grace_steps: usize,
     pub expand_cooldown: usize,
     pub prune_cooldown: usize,
+    pub check_stride: usize,
+    pub profile_overhead: bool,
 }
 
 impl AdaptiveSOEFDESolver {
@@ -285,9 +300,12 @@ impl AdaptiveSOEFDESolver {
             prune_ratio,
             patience,
             estimator_mode: "projected".to_string(),
+            transition_mode: "projection".to_string(),
             grace_steps: 3,
             expand_cooldown: 6,
             prune_cooldown: 8,
+            check_stride: 1,
+            profile_overhead: false,
         }
     }
 
@@ -302,6 +320,18 @@ impl AdaptiveSOEFDESolver {
         self.grace_steps = grace_steps;
         self.expand_cooldown = expand_cooldown;
         self.prune_cooldown = prune_cooldown;
+        self
+    }
+
+    pub fn with_transition_and_profile(
+        mut self,
+        transition_mode: &str,
+        profile_overhead: bool,
+        check_stride: usize,
+    ) -> Self {
+        self.transition_mode = transition_mode.to_string();
+        self.profile_overhead = profile_overhead;
+        self.check_stride = check_stride.max(1);
         self
     }
 
@@ -345,8 +375,10 @@ impl AdaptiveSOEFDESolver {
             self.grace_steps,
             self.expand_cooldown,
             self.prune_cooldown,
-        );
+        )
+        .with_transition_and_profile(&self.transition_mode, self.profile_overhead, self.check_stride);
         controller.init_shadow(d);
+        let mut total_mode_updates: usize = 0;
 
         let mut z = vec![0.0; (n_steps + 1) * d];
         z[..d].copy_from_slice(z0);
@@ -381,6 +413,7 @@ impl AdaptiveSOEFDESolver {
             }
 
             let k = controller.current_k;
+            total_mode_updates += d * k;
             if ev.is_some() || !is_uniform {
                 e_vec.resize(k, 0.0);
                 p1_vec.resize(k, 0.0);
@@ -420,7 +453,13 @@ impl AdaptiveSOEFDESolver {
                 }
                 z_next[i] = z0[i] + gamma_factor * sum_w;
             }
-            controller.update_shadow_step(&f_curr, &f_pred, dt_n);
+            if self.profile_overhead {
+                let t0 = std::time::Instant::now();
+                controller.update_shadow_step(&f_curr, &f_pred, dt_n);
+                controller.estimator_time_ns += t0.elapsed().as_nanos() as u64;
+            } else {
+                controller.update_shadow_step(&f_curr, &f_pred, dt_n);
+            }
         }
 
         controller.active_modes_history.push(controller.current_k);
@@ -442,6 +481,11 @@ impl AdaptiveSOEFDESolver {
             avg_modes,
             max_modes,
             num_adaptations,
+            num_expansions: controller.num_expansions,
+            num_prunes: controller.num_prunes,
+            total_mode_updates,
+            estimator_time_ns: controller.estimator_time_ns,
+            projection_time_ns: controller.projection_time_ns,
             m_history,
         }
     }

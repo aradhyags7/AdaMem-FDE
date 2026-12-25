@@ -49,9 +49,16 @@ pub struct MemoryErrorController {
     pub patience: usize,
 
     pub estimator_mode: String,
+    pub transition_mode: String,
     pub grace_steps: usize,
     pub expand_cooldown: usize,
     pub prune_cooldown: usize,
+    pub check_stride: usize,
+    pub profile_overhead: bool,
+    pub estimator_time_ns: u64,
+    pub projection_time_ns: u64,
+    pub num_expansions: usize,
+    pub num_prunes: usize,
 
     generator: DyadicSOEGenerator,
     pub current_soe: SOEWeights,
@@ -61,8 +68,14 @@ pub struct MemoryErrorController {
     pub shadow_soe: SOEWeights,
     /// Shape (shadow_k, current_k) row-major (used in "projected" mode).
     pub r_to_shadow: Vec<f64>,
+    /// Precomputed linear functional (1/Gamma(beta))*(w_curr - R_sh^T w_sh) of length current_k.
+    pub delta_v: Vec<f64>,
     /// Independent shadow memory state of shape (d, shadow_k) (used in "independent" mode).
     pub shadow_state: Option<Vec<f64>>,
+    shadow_dt_cached: f64,
+    shadow_e: Vec<f64>,
+    shadow_p1: Vec<f64>,
+    shadow_p2: Vec<f64>,
 
     pub events: Vec<AdaptationEvent>,
     consecutive_low_error: usize,
@@ -100,6 +113,14 @@ impl MemoryErrorController {
             Some(t_horizon),
         );
 
+        let gamma_factor = 1.0 / gamma(beta);
+        let delta_v = Self::compute_delta_v(
+            gamma_factor,
+            &current_soe.weights,
+            &shadow_soe.weights,
+            &r_to_shadow,
+        );
+
         Self {
             beta,
             delta_t,
@@ -111,22 +132,53 @@ impl MemoryErrorController {
             prune_tol: prune_ratio * tol,
             patience,
             estimator_mode: "projected".to_string(),
+            transition_mode: "projection".to_string(),
             grace_steps: 3,
             expand_cooldown: 6,
             prune_cooldown: 8,
+            check_stride: 1,
+            profile_overhead: false,
+            estimator_time_ns: 0,
+            projection_time_ns: 0,
+            num_expansions: 0,
+            num_prunes: 0,
             generator,
             current_soe,
             current_k,
             shadow_delta,
             shadow_soe,
             r_to_shadow,
+            delta_v,
             shadow_state: None,
+            shadow_dt_cached: f64::NAN,
+            shadow_e: Vec::new(),
+            shadow_p1: Vec::new(),
+            shadow_p2: Vec::new(),
             events: Vec::new(),
             consecutive_low_error: 0,
             cooldown: 0,
             active_modes_history: Vec::new(),
-            gamma_factor: 1.0 / gamma(beta),
+            gamma_factor,
         }
+    }
+
+    fn compute_delta_v(
+        gamma_factor: f64,
+        w_curr: &[f64],
+        w_sh: &[f64],
+        r_to_sh: &[f64],
+    ) -> Vec<f64> {
+        let k = w_curr.len();
+        let k_sh = w_sh.len();
+        let mut dv = vec![0.0; k];
+        for j in 0..k {
+            let mut proj_w = 0.0;
+            for r in 0..k_sh {
+                proj_w += w_sh[r] * r_to_sh[r * k + j];
+            }
+            dv[j] = gamma_factor * (w_curr[j] - proj_w);
+        }
+        dv
     }
 
     /// Configures the error estimator mode ("projected" or "independent") and adaptation timing.
@@ -160,7 +212,32 @@ impl MemoryErrorController {
                 1e-10,
                 Some(self.t_horizon),
             );
+            self.delta_v = Self::compute_delta_v(
+                self.gamma_factor,
+                &self.current_soe.weights,
+                &self.shadow_soe.weights,
+                &self.r_to_shadow,
+            );
         }
+        self
+    }
+
+    /// Configures transition operator ("projection", "unbounded_gram", or "truncation") and optional profiling/stride.
+    pub fn with_transition_and_profile(
+        mut self,
+        transition_mode: &str,
+        profile_overhead: bool,
+        check_stride: usize,
+    ) -> Self {
+        assert!(
+            transition_mode == "projection"
+                || transition_mode == "unbounded_gram"
+                || transition_mode == "truncation",
+            "Unknown transition_mode"
+        );
+        self.transition_mode = transition_mode.to_string();
+        self.profile_overhead = profile_overhead;
+        self.check_stride = check_stride.max(1);
         self
     }
 
@@ -168,36 +245,42 @@ impl MemoryErrorController {
     pub fn init_shadow(&mut self, d: usize) {
         if self.estimator_mode == "independent" {
             self.shadow_state = Some(vec![0.0; d * self.shadow_soe.num_modes]);
+            self.shadow_dt_cached = f64::NAN;
         }
     }
 
-    /// Advances the independent shadow memory state using the same ETD-RK2 vector-field values.
+    /// Advances the independent shadow memory state using cached ETD-RK2 operators.
     pub fn update_shadow_step(&mut self, f_curr: &[f64], f_pred: &[f64], dt_n: f64) {
         let Some(ref mut m_sh) = self.shadow_state else {
             return;
         };
         let d = f_curr.len();
         let k_sh = self.shadow_soe.num_modes;
-        debug_assert_eq!(m_sh.len(), d * k_sh);
-        for j in 0..k_sh {
-            let lam_dt = self.shadow_soe.lambdas[j] * dt_n;
-            let e = (-lam_dt).exp();
-            let (p1, p2) = if lam_dt < 1e-4 {
-                let l2 = lam_dt * lam_dt;
-                (
-                    1.0 - 0.5 * lam_dt + (1.0 / 6.0) * l2,
-                    0.5 - (1.0 / 6.0) * lam_dt + (1.0 / 24.0) * l2,
-                )
-            } else {
-                (
-                    (1.0 - e) / lam_dt,
-                    (e - 1.0 + lam_dt) / (lam_dt * lam_dt),
-                )
-            };
-            for i in 0..d {
-                let df = f_pred[i] - f_curr[i];
-                let idx = i * k_sh + j;
-                m_sh[idx] = e * m_sh[idx] + dt_n * p1 * f_curr[i] + dt_n * p2 * df;
+        if (dt_n - self.shadow_dt_cached).abs() > 1e-12 || self.shadow_e.len() != k_sh {
+            self.shadow_e.resize(k_sh, 0.0);
+            self.shadow_p1.resize(k_sh, 0.0);
+            self.shadow_p2.resize(k_sh, 0.0);
+            for j in 0..k_sh {
+                let lam_dt = self.shadow_soe.lambdas[j] * dt_n;
+                let e = (-lam_dt).exp();
+                self.shadow_e[j] = e;
+                if lam_dt < 1e-4 {
+                    let l2 = lam_dt * lam_dt;
+                    self.shadow_p1[j] = 1.0 - 0.5 * lam_dt + (1.0 / 6.0) * l2;
+                    self.shadow_p2[j] = 0.5 - (1.0 / 6.0) * lam_dt + (1.0 / 24.0) * l2;
+                } else {
+                    self.shadow_p1[j] = (1.0 - e) / lam_dt;
+                    self.shadow_p2[j] = (e - 1.0 + lam_dt) / (lam_dt * lam_dt);
+                }
+            }
+            self.shadow_dt_cached = dt_n;
+        }
+        for i in 0..d {
+            let fc = f_curr[i];
+            let df = f_pred[i] - fc;
+            let row = &mut m_sh[i * k_sh..(i + 1) * k_sh];
+            for j in 0..k_sh {
+                row[j] = self.shadow_e[j] * row[j] + dt_n * (self.shadow_p1[j] * fc + self.shadow_p2[j] * df);
             }
         }
     }
@@ -219,38 +302,65 @@ impl MemoryErrorController {
         out
     }
 
-    /// Estimates local memory error using either independent or projected shadow modes.
+    /// Estimates local memory error in zero-allocation O(Kd) via precomputed delta_v or independent shadow.
     pub fn estimate_error(&self, m_state: &[f64], z_curr: Option<&[f64]>) -> f64 {
-        let m_curr = self.compute_memory_contribution(m_state);
-        let k_shadow = self.shadow_soe.num_modes;
-        let projected_buf: Vec<f64>;
-        let m_shadow: &[f64] = if self.estimator_mode == "independent" {
-            if let Some(ref sh) = self.shadow_state {
-                sh.as_slice()
-            } else {
-                projected_buf =
-                    apply_state_transition(m_state, &self.r_to_shadow, self.current_k, k_shadow);
-                &projected_buf
-            }
-        } else {
-            projected_buf =
-                apply_state_transition(m_state, &self.r_to_shadow, self.current_k, k_shadow);
-            &projected_buf
-        };
-
-        let d = m_curr.len();
+        let k = self.current_k;
+        let d = m_state.len() / k;
         let mut diff_sq = 0.0;
         let mut m_curr_sq = 0.0;
-        for i in 0..d {
-            let s_row = &m_shadow[i * k_shadow..(i + 1) * k_shadow];
-            let mut sum = 0.0;
-            for j in 0..k_shadow {
-                sum += s_row[j] * self.shadow_soe.weights[j];
+
+        if self.estimator_mode == "independent" {
+            if let Some(ref sh) = self.shadow_state {
+                let k_shadow = self.shadow_soe.num_modes;
+                for i in 0..d {
+                    let c_row = &m_state[i * k..(i + 1) * k];
+                    let mut sum_c = 0.0;
+                    for j in 0..k {
+                        sum_c += c_row[j] * self.current_soe.weights[j];
+                    }
+                    let mc = self.gamma_factor * sum_c;
+
+                    let s_row = &sh[i * k_shadow..(i + 1) * k_shadow];
+                    let mut sum_s = 0.0;
+                    for j in 0..k_shadow {
+                        sum_s += s_row[j] * self.shadow_soe.weights[j];
+                    }
+                    let m_sh = self.gamma_factor * sum_s;
+                    let diff = mc - m_sh;
+                    diff_sq += diff * diff;
+                    m_curr_sq += mc * mc;
+                }
+            } else {
+                for i in 0..d {
+                    let row = &m_state[i * k..(i + 1) * k];
+                    let mut diff = 0.0;
+                    let mut sum_c = 0.0;
+                    for j in 0..k {
+                        diff += row[j] * self.delta_v[j];
+                        sum_c += row[j] * self.current_soe.weights[j];
+                    }
+                    diff_sq += diff * diff;
+                    let mc = self.gamma_factor * sum_c;
+                    m_curr_sq += mc * mc;
+                }
             }
-            let m_sh = self.gamma_factor * sum;
-            let diff = m_curr[i] - m_sh;
-            diff_sq += diff * diff;
-            m_curr_sq += m_curr[i] * m_curr[i];
+        } else {
+            for i in 0..d {
+                let row = &m_state[i * k..(i + 1) * k];
+                let mut diff = 0.0;
+                for j in 0..k {
+                    diff += row[j] * self.delta_v[j];
+                }
+                diff_sq += diff * diff;
+                if z_curr.is_none() {
+                    let mut sum_c = 0.0;
+                    for j in 0..k {
+                        sum_c += row[j] * self.current_soe.weights[j];
+                    }
+                    let mc = self.gamma_factor * sum_c;
+                    m_curr_sq += mc * mc;
+                }
+            }
         }
 
         let norm_z = match z_curr {
@@ -270,34 +380,55 @@ impl MemoryErrorController {
         z_curr: Option<&[f64]>,
     ) -> (Vec<f64>, Option<AdaptationEvent>) {
         self.active_modes_history.push(self.current_k);
-        let error_est = self.estimate_error(&m_state, z_curr);
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+            return (m_state, None);
+        }
+        if step_idx < self.grace_steps || (self.check_stride > 1 && (step_idx - self.grace_steps) % self.check_stride != 0) {
+            return (m_state, None);
+        }
+
+        let error_est = if self.profile_overhead {
+            let t0 = std::time::Instant::now();
+            let e = self.estimate_error(&m_state, z_curr);
+            self.estimator_time_ns += t0.elapsed().as_nanos() as u64;
+            e
+        } else {
+            self.estimate_error(&m_state, z_curr)
+        };
 
         let mut next_m = m_state;
         let mut event: Option<AdaptationEvent> = None;
 
-        if self.cooldown > 0 {
-            self.cooldown -= 1;
-        } else if step_idx >= self.grace_steps {
-            if error_est > self.tol && self.current_k < self.k_max {
-                let new_k = self.k_max.min(self.current_k + self.delta_k);
-                let ev = self.reconfigure(step_idx, t, new_k, error_est, EventType::Expand);
-                next_m = apply_state_transition(&next_m, &ev.r, ev.k_old, ev.k_new);
-                self.consecutive_low_error = 0;
-                self.cooldown = self.expand_cooldown;
-                event = Some(ev);
-            } else if error_est < self.prune_tol && self.current_k > self.k_min {
-                self.consecutive_low_error += 1;
-                if self.consecutive_low_error >= self.patience {
-                    let new_k = self.k_min.max(self.current_k - self.delta_k);
-                    let ev = self.reconfigure(step_idx, t, new_k, error_est, EventType::Prune);
-                    next_m = apply_state_transition(&next_m, &ev.r, ev.k_old, ev.k_new);
-                    self.consecutive_low_error = 0;
-                    self.cooldown = self.prune_cooldown;
-                    event = Some(ev);
-                }
-            } else {
-                self.consecutive_low_error = 0;
+        if error_est > self.tol && self.current_k < self.k_max {
+            let new_k = self.k_max.min(self.current_k + self.delta_k);
+            let t_p = if self.profile_overhead { Some(std::time::Instant::now()) } else { None };
+            let ev = self.reconfigure(step_idx, t, new_k, error_est, EventType::Expand);
+            next_m = apply_state_transition(&next_m, &ev.r, ev.k_old, ev.k_new);
+            if let Some(ts) = t_p {
+                self.projection_time_ns += ts.elapsed().as_nanos() as u64;
             }
+            self.num_expansions += 1;
+            self.consecutive_low_error = 0;
+            self.cooldown = self.expand_cooldown;
+            event = Some(ev);
+        } else if error_est < self.prune_tol && self.current_k > self.k_min {
+            self.consecutive_low_error += 1;
+            if self.consecutive_low_error >= self.patience {
+                let new_k = self.k_min.max(self.current_k - self.delta_k);
+                let t_p = if self.profile_overhead { Some(std::time::Instant::now()) } else { None };
+                let ev = self.reconfigure(step_idx, t, new_k, error_est, EventType::Prune);
+                next_m = apply_state_transition(&next_m, &ev.r, ev.k_old, ev.k_new);
+                if let Some(ts) = t_p {
+                    self.projection_time_ns += ts.elapsed().as_nanos() as u64;
+                }
+                self.num_prunes += 1;
+                self.consecutive_low_error = 0;
+                self.cooldown = self.prune_cooldown;
+                event = Some(ev);
+            }
+        } else {
+            self.consecutive_low_error = 0;
         }
 
         if let Some(ref ev) = event {
@@ -321,12 +452,28 @@ impl MemoryErrorController {
             .generate(self.beta, self.delta_t, self.t_horizon, self.tol, Some(new_k_req));
         let new_k = new_soe.num_modes;
         let active_horizon = t.max(self.delta_t);
-        let r = compute_projection_matrix_with_horizon(
-            &self.current_soe.lambdas,
-            &new_soe.lambdas,
-            1e-10,
-            Some(active_horizon),
-        );
+        let r = match self.transition_mode.as_str() {
+            "unbounded_gram" => compute_projection_matrix_with_horizon(
+                &self.current_soe.lambdas,
+                &new_soe.lambdas,
+                1e-10,
+                None,
+            ),
+            "truncation" => {
+                let mut mat = vec![0.0; new_k * old_k];
+                let min_k = new_k.min(old_k);
+                for i in 0..min_k {
+                    mat[i * old_k + i] = 1.0;
+                }
+                mat
+            }
+            _ => compute_projection_matrix_with_horizon(
+                &self.current_soe.lambdas,
+                &new_soe.lambdas,
+                1e-10,
+                Some(active_horizon),
+            ),
+        };
 
         self.current_k = new_k;
         self.current_soe = new_soe;
@@ -357,11 +504,18 @@ impl MemoryErrorController {
             }
         }
         self.shadow_soe = new_shadow_soe;
+        self.shadow_dt_cached = f64::NAN;
         self.r_to_shadow = compute_projection_matrix_with_horizon(
             &self.current_soe.lambdas,
             &self.shadow_soe.lambdas,
             1e-10,
             Some(self.t_horizon),
+        );
+        self.delta_v = Self::compute_delta_v(
+            self.gamma_factor,
+            &self.current_soe.weights,
+            &self.shadow_soe.weights,
+            &self.r_to_shadow,
         );
 
         AdaptationEvent {

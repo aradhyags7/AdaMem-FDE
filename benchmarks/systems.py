@@ -104,3 +104,43 @@ class FractionalLorenz:
         dy = x * (self.rho - z) - y
         dz = x * y - self.beta_L * z
         return torch.stack([dx, dy, dz], dim=-1)
+
+
+@dataclass
+class FractionalFitzHughNagumo:
+    """
+    Fractional FitzHugh-Nagumo excitable neuron model:
+        {}^C D_t^\beta v = v - v^3 / 3 - w + I_{ext}
+        {}^C D_t^\beta w = (v + a - b w) / \tau
+    """
+    beta: float = 0.8
+    a: float = 0.7
+    b: float = 0.8
+    tau: float = 12.5
+    i_ext: float = 0.5
+
+    def rhs(self, state: torch.Tensor, t: float) -> torch.Tensor:
+        v = state[..., 0]
+        w = state[..., 1]
+        dv = v - (v ** 3) / 3.0 - w + self.i_ext
+        dw = (v + self.a - self.b * w) / self.tau
+        return torch.stack([dv, dw], dim=-1)
+
+
+@dataclass
+class MultiscaleTransient:
+    """
+    Multiscale transient benchmark with smooth exponential baseline and localized burst packet:
+        {}^C D_t^\beta z_i = -\lambda z_i + A \exp(-(t - t_c)^2 / (2 w^2)) \cos(\omega (t - t_c))
+    """
+    beta: float = 0.75
+    decay_rate: float = 0.5
+    burst_amp: float = 4.0
+    burst_center: float = 2.5
+    burst_width: float = 0.35
+    burst_freq: float = 18.0
+
+    def rhs(self, state: torch.Tensor, t: float) -> torch.Tensor:
+        dt_c = t - self.burst_center
+        burst = self.burst_amp * float(np.exp(-(dt_c * dt_c) / (2.0 * self.burst_width * self.burst_width)) * np.cos(self.burst_freq * dt_c))
+        return -self.decay_rate * state + burst

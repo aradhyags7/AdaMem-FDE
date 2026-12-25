@@ -12,7 +12,8 @@ use adamem_core::solvers::{
 };
 use adamem_core::special::{digamma as rs_digamma, gamma as rs_gamma, mittag_leffler_slice};
 use adamem_core::systems::{
-    FractionalDuffing, FractionalLorenz, FractionalVanDerPol, MittagLefflerDecay, VectorField,
+    FractionalDuffing, FractionalFitzHughNagumo, FractionalLorenz, FractionalVanDerPol,
+    MittagLefflerDecay, MultiscaleTransient, VectorField,
 };
 use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
@@ -26,6 +27,8 @@ enum BuiltinSystem {
     Duffing(FractionalDuffing),
     VanDerPol(FractionalVanDerPol),
     Lorenz(FractionalLorenz),
+    FitzHughNagumo(FractionalFitzHughNagumo),
+    MultiscaleTransient(MultiscaleTransient),
 }
 
 impl BuiltinSystem {
@@ -55,6 +58,19 @@ impl BuiltinSystem {
                 rho: get_f64("rho", 28.0)?,
                 beta_l: get_f64("beta_l", 8.0 / 3.0)?,
             })),
+            "fitzhugh_nagumo" => Ok(BuiltinSystem::FitzHughNagumo(FractionalFitzHughNagumo {
+                a: get_f64("a", 0.7)?,
+                b: get_f64("b", 0.8)?,
+                tau: get_f64("tau", 12.5)?,
+                i_ext: get_f64("i_ext", 0.5)?,
+            })),
+            "multiscale_transient" => Ok(BuiltinSystem::MultiscaleTransient(MultiscaleTransient {
+                decay_rate: get_f64("decay_rate", 0.5)?,
+                burst_amp: get_f64("burst_amp", 4.0)?,
+                burst_center: get_f64("burst_center", 2.5)?,
+                burst_width: get_f64("burst_width", 0.35)?,
+                burst_freq: get_f64("burst_freq", 18.0)?,
+            })),
             other => Err(PyValueError::new_err(format!("Unknown system: {other}"))),
         }
     }
@@ -68,6 +84,8 @@ impl VectorField for BuiltinSystem {
             BuiltinSystem::Duffing(s) => s.eval(z, t, out),
             BuiltinSystem::VanDerPol(s) => s.eval(z, t, out),
             BuiltinSystem::Lorenz(s) => s.eval(z, t, out),
+            BuiltinSystem::FitzHughNagumo(s) => s.eval(z, t, out),
+            BuiltinSystem::MultiscaleTransient(s) => s.eval(z, t, out),
         }
     }
 }
@@ -248,7 +266,7 @@ fn get_optimal_grading_exponent(beta: f64) -> PyResult<f64> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (system_name, system_params, beta, z0, t_grid, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, store_m_history=false, estimator_mode="projected", grace_steps=3, expand_cooldown=6, prune_cooldown=8))]
+#[pyo3(signature = (system_name, system_params, beta, z0, t_grid, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, store_m_history=false, estimator_mode="projected", grace_steps=3, expand_cooldown=6, prune_cooldown=8, transition_mode="projection", profile_overhead=false, check_stride=1))]
 #[allow(clippy::too_many_arguments)]
 fn solve_system_adaptive<'py>(
     py: Python<'py>,
@@ -269,6 +287,9 @@ fn solve_system_adaptive<'py>(
     grace_steps: usize,
     expand_cooldown: usize,
     prune_cooldown: usize,
+    transition_mode: &str,
+    profile_overhead: bool,
+    check_stride: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
     let z0_sl = z0.as_slice()?;
@@ -284,7 +305,8 @@ fn solve_system_adaptive<'py>(
         prune_ratio,
         patience,
     )
-    .with_estimator(estimator_mode, grace_steps, expand_cooldown, prune_cooldown);
+    .with_estimator(estimator_mode, grace_steps, expand_cooldown, prune_cooldown)
+    .with_transition_and_profile(transition_mode, profile_overhead, check_stride);
     let sol = solver.solve(&sys, z0_sl, t_sl, store_m_history);
 
     let d = sol.d;
@@ -334,10 +356,16 @@ fn solve_system_adaptive<'py>(
     out.set_item("avg_modes", sol.avg_modes)?;
     out.set_item("max_modes", sol.max_modes)?;
     out.set_item("num_adaptations", sol.num_adaptations)?;
+    out.set_item("num_expansions", sol.num_expansions)?;
+    out.set_item("num_prunes", sol.num_prunes)?;
+    out.set_item("total_mode_updates", sol.total_mode_updates)?;
+    out.set_item("estimator_time_ns", sol.estimator_time_ns)?;
+    out.set_item("projection_time_ns", sol.projection_time_ns)?;
     Ok(out)
 }
 
 #[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, num_modes, z0, t_grid, tol=1e-4))]
 fn solve_system_fixed<'py>(
     py: Python<'py>,
     system_name: &str,
@@ -346,6 +374,7 @@ fn solve_system_fixed<'py>(
     num_modes: usize,
     z0: PyReadonlyArray1<'py, f64>,
     t_grid: PyReadonlyArray1<'py, f64>,
+    tol: f64,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
     let z0_sl = z0.as_slice()?;
@@ -353,7 +382,7 @@ fn solve_system_fixed<'py>(
     let d = z0_sl.len();
     let n_pts = t_sl.len();
 
-    let mut solver = FixedSOEFDESolver::new(beta, num_modes);
+    let mut solver = FixedSOEFDESolver::new(beta, num_modes).with_tol(tol);
     let z = solver.solve(&sys, z0_sl, t_sl);
 
     let z_arr = PyArray2::from_vec2(
