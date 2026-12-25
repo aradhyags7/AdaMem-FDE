@@ -1,0 +1,302 @@
+{
+  "complexity_summary": {
+    "empirical_time_exponents_N": {
+      "full_history": 2.0264922224491952,
+      "fixed_soe_k24": 1.0032812378368894,
+      "adaptive_projected": 0.8312290435453144,
+      "adaptive_stride16": 0.8852697143275954,
+      "adaptive_independent": 0.9041425270310459
+    },
+    "projection_exponent_K": 2.5559447629400984,
+    "exact_formulas": {
+      "forward_time": "O(N * (C_f + Kbar * d)) + O(N_check * E_est) + O(N_adapt * (K_max^3 + d * K_max^2))",
+      "solver_working_memory_inference": "O(d * K_max + K_max^2)  [Independent mode: O(d * (K_max + delta_sh)) + O(K_max^2) for R]",
+      "output_trajectory_storage": "O(N * d)  [Dominates solver working memory whenever N > K_max]",
+      "adaptation_event_log_storage": "O(N_adapt * K_max^2)",
+      "training_backward_checkpoint_storage": "O(N * B * d * Kbar)  [Current Python AdaMem stores m_history & step_records; O(N * B * d) if m replayed on-the-fly without step_records]",
+      "process_rss_bytes_end": 0
+    }
+  },
+  "horizon_scaling": [
+    {
+      "N": 100,
+      "full_history_sec": 0.00029520003590732813,
+      "fixed_k24_sec": 1.3399985618889332e-05,
+      "adaptive_proj_sec": 0.0001287000486627221,
+      "adaptive_stride16_sec": 0.00013290008064359426,
+      "adaptive_indep_sec": 0.00041089998558163643,
+      "avg_modes_proj": 24.237623762376238,
+      "max_modes_proj": 28,
+      "num_events_proj": 5,
+      "working_bytes_proj": 9408,
+      "working_bytes_indep": 4224,
+      "event_log_bytes": 14240,
+      "trajectory_output_bytes": 1616,
+      "full_history_working_bytes": 3232
+    },
+    {
+      "N": 250,
+      "full_history_sec": 0.0020046000136062503,
+      "fixed_k24_sec": 7.119996007531881e-05,
+      "adaptive_proj_sec": 0.000125400023534894,
+      "adaptive_stride16_sec": 0.00011779996566474438,
+      "adaptive_indep_sec": 0.00028149993158876896,
+      "avg_modes_proj": 22.48605577689243,
+      "max_modes_proj": 24,
+      "num_events_proj": 4,
+      "working_bytes_proj": 7296,
+      "working_bytes_indep": 3776,
+      "event_log_bytes": 8832,
+      "trajectory_output_bytes": 4016,
+      "full_history_working_bytes": 8032
+    },
+    {
+      "N": 500,
+      "full_history_sec": 0.022942199953831732,
+      "fixed_k24_sec": 5.6600081734359264e-05,
+      "adaptive_proj_sec": 0.00026050000451505184,
+      "adaptive_stride16_sec": 0.0005368000129237771,
+      "adaptive_indep_sec": 0.0010920000495389104,
+      "avg_modes_proj": 22.57884231536926,
+      "max_modes_proj": 24,
+      "num_events_proj": 4,
+      "working_bytes_proj": 7296,
+      "working_bytes_indep": 3776,
+      "event_log_bytes": 8832,
+      "trajectory_output_bytes": 8016,
+      "full_history_working_bytes": 16032
+    },
+    {
+      "N": 1000,
+      "full_history_sec": 0.08951870002783835,
+      "fixed_k24_sec": 0.0003013000823557377,
+      "adaptive_proj_sec": 0.001436399994418025,
+      "adaptive_stride16_sec": 0.0008104000007733703,
+      "adaptive_indep_sec": 0.0012388000031933188,
+      "avg_modes_proj": 22.585414585414586,
+      "max_modes_proj": 24,
+      "num_events_proj": 10,
+      "working_bytes_proj": 7296,
+      "working_bytes_indep": 3328,
+      "event_log_bytes": 32064,
+      "trajectory_output_bytes": 16016,
+      "full_history_working_bytes": 32032
+    },
+    {
+      "N": 2500,
+      "full_history_sec": 0.5895451999967918,
+      "fixed_k24_sec": 0.000710100051946938,
+      "adaptive_proj_sec": 0.0019346000626683235,
+      "adaptive_stride16_sec": 0.0022652000188827515,
+      "adaptive_indep_sec": 0.0020167999900877476,
+      "avg_modes_proj": 27.253098760495803,
+      "max_modes_proj": 36,
+      "num_events_proj": 7,
+      "working_bytes_proj": 14400,
+      "working_bytes_indep": 3328,
+      "event_log_bytes": 30688,
+      "trajectory_output_bytes": 40016,
+      "full_history_working_bytes": 80032
+    },
+    {
+      "N": 5000,
+      "full_history_sec": 2.411459500086494,
+      "fixed_k24_sec": 0.0018678999040275812,
+      "adaptive_proj_sec": 0.004267800017260015,
+      "adaptive_stride16_sec": 0.0034319000551477075,
+      "adaptive_indep_sec": 0.004971099901013076,
+      "avg_modes_proj": 23.845630873825236,
+      "max_modes_proj": 36,
+      "num_events_proj": 11,
+      "working_bytes_proj": 14400,
+      "working_bytes_indep": 3328,
+      "event_log_bytes": 41056,
+      "trajectory_output_bytes": 80016,
+      "full_history_working_bytes": 160032
+    },
+    {
+      "N": 10000,
+      "full_history_sec": null,
+      "fixed_k24_sec": 0.003353299922309816,
+      "adaptive_proj_sec": 0.002744800061918795,
+      "adaptive_stride16_sec": 0.0020809000125154853,
+      "adaptive_indep_sec": 0.009250600007362664,
+      "avg_modes_proj": 19.728427157284273,
+      "max_modes_proj": 20,
+      "num_events_proj": 11,
+      "working_bytes_proj": 5440,
+      "working_bytes_indep": 4672,
+      "event_log_bytes": 25696,
+      "trajectory_output_bytes": 160016,
+      "full_history_working_bytes": 320032
+    },
+    {
+      "N": 25000,
+      "full_history_sec": null,
+      "fixed_k24_sec": 0.008193599991500378,
+      "adaptive_proj_sec": 0.018224600004032254,
+      "adaptive_stride16_sec": 0.015449299942702055,
+      "adaptive_indep_sec": 0.013230399927124381,
+      "avg_modes_proj": 28.904123835046597,
+      "max_modes_proj": 32,
+      "num_events_proj": 6,
+      "working_bytes_proj": 11776,
+      "working_bytes_indep": 4672,
+      "event_log_bytes": 21440,
+      "trajectory_output_bytes": 400016,
+      "full_history_working_bytes": 800032
+    },
+    {
+      "N": 50000,
+      "full_history_sec": null,
+      "fixed_k24_sec": 0.020461299922317266,
+      "adaptive_proj_sec": 0.0224178999196738,
+      "adaptive_stride16_sec": 0.021123900078237057,
+      "adaptive_indep_sec": 0.04054079996421933,
+      "avg_modes_proj": 15.970880582388352,
+      "max_modes_proj": 16,
+      "num_events_proj": 4,
+      "working_bytes_proj": 3840,
+      "working_bytes_indep": 4224,
+      "event_log_bytes": 2944,
+      "trajectory_output_bytes": 800016,
+      "full_history_working_bytes": 1600032
+    },
+    {
+      "N": 100000,
+      "full_history_sec": null,
+      "fixed_k24_sec": 0.02512080001179129,
+      "adaptive_proj_sec": 0.06464140000753105,
+      "adaptive_stride16_sec": 0.059411499998532236,
+      "adaptive_indep_sec": 0.07926769996993244,
+      "avg_modes_proj": 27.25108748912511,
+      "max_modes_proj": 32,
+      "num_events_proj": 8,
+      "working_bytes_proj": 11776,
+      "working_bytes_indep": 4224,
+      "event_log_bytes": 22016,
+      "trajectory_output_bytes": 1600016,
+      "full_history_working_bytes": 3200032
+    }
+  ],
+  "training_memory_tracemalloc": [
+    {
+      "hidden_dim": 32,
+      "N": 40,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 541560,
+      "live_torch_bytes_adamem_discrete": 53648,
+      "tracemalloc_peak_direct_autograd_bytes": 1929202,
+      "tracemalloc_peak_adamem_discrete_bytes": 33494334,
+      "theoretical_m_history_mb_at_K16": 0.16015625
+    },
+    {
+      "hidden_dim": 32,
+      "N": 100,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 1349408,
+      "live_torch_bytes_adamem_discrete": 84608,
+      "tracemalloc_peak_direct_autograd_bytes": 2493100,
+      "tracemalloc_peak_adamem_discrete_bytes": 2344532,
+      "theoretical_m_history_mb_at_K16": 0.39453125
+    },
+    {
+      "hidden_dim": 32,
+      "N": 200,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 2671008,
+      "live_torch_bytes_adamem_discrete": 143888,
+      "tracemalloc_peak_direct_autograd_bytes": 2732129,
+      "tracemalloc_peak_adamem_discrete_bytes": 2363427,
+      "theoretical_m_history_mb_at_K16": 0.78515625
+    },
+    {
+      "hidden_dim": 32,
+      "N": 400,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 5316688,
+      "live_torch_bytes_adamem_discrete": 239408,
+      "tracemalloc_peak_direct_autograd_bytes": 3015226,
+      "tracemalloc_peak_adamem_discrete_bytes": 2401764,
+      "theoretical_m_history_mb_at_K16": 1.56640625
+    },
+    {
+      "hidden_dim": 128,
+      "N": 40,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 2261072,
+      "live_torch_bytes_adamem_discrete": 307856,
+      "tracemalloc_peak_direct_autograd_bytes": 2411058,
+      "tracemalloc_peak_adamem_discrete_bytes": 2330508,
+      "theoretical_m_history_mb_at_K16": 0.16015625
+    },
+    {
+      "hidden_dim": 128,
+      "N": 100,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 5290016,
+      "live_torch_bytes_adamem_discrete": 336896,
+      "tracemalloc_peak_direct_autograd_bytes": 2492033,
+      "tracemalloc_peak_adamem_discrete_bytes": 2336832,
+      "theoretical_m_history_mb_at_K16": 0.39453125
+    },
+    {
+      "hidden_dim": 128,
+      "N": 200,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 10296096,
+      "live_torch_bytes_adamem_discrete": 394256,
+      "tracemalloc_peak_direct_autograd_bytes": 2732170,
+      "tracemalloc_peak_adamem_discrete_bytes": 2354762,
+      "theoretical_m_history_mb_at_K16": 0.78515625
+    },
+    {
+      "hidden_dim": 128,
+      "N": 400,
+      "batch": 16,
+      "d": 4,
+      "live_torch_bytes_direct_autograd": 20312656,
+      "live_torch_bytes_adamem_discrete": 493616,
+      "tracemalloc_peak_direct_autograd_bytes": 3014872,
+      "tracemalloc_peak_adamem_discrete_bytes": 2394086,
+      "theoretical_m_history_mb_at_K16": 1.56640625
+    }
+  ],
+  "projection_k_scaling": [
+    {
+      "K": 8,
+      "rust_proj_us": 7.800001185387373
+    },
+    {
+      "K": 16,
+      "rust_proj_us": 16.10000617802143
+    },
+    {
+      "K": 24,
+      "rust_proj_us": 36.49998689070344
+    },
+    {
+      "K": 32,
+      "rust_proj_us": 98.1499906629324
+    },
+    {
+      "K": 48,
+      "rust_proj_us": 200.70001482963562
+    },
+    {
+      "K": 64,
+      "rust_proj_us": 518.8999930396676
+    },
+    {
+      "K": 96,
+      "rust_proj_us": 1556.7999798804522
+    }
+  ]
+}

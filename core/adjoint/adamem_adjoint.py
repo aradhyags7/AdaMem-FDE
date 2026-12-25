@@ -163,7 +163,8 @@ class AdaMemAdjointFunction(torch.autograd.Function):
         beta_saved = beta if ctx.is_beta_tensor else torch.tensor(beta_val, dtype=z0.dtype, device=z0.device)
         ctx.save_for_backward(z0, sol.z, beta_saved, *params)
         ctx.events = sol.events
-        ctx.m_history = sol.m_history
+        # _backward_discrete replays m cleanly without m_history; only legacy continuous+beta needs it
+        ctx.m_history = sol.m_history if (adjoint_mode == "continuous" and ctx.is_beta_tensor) else None
         dts = t_grid[1:] - t_grid[:-1]
         ctx.dt_min = float(torch.min(dts).item())
         ctx.dt = float(dts[0].item())
