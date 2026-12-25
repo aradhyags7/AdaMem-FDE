@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "adamem-rs"
+version = "0.1.0"
+description = "Rust-accelerated numerical engine for AdaMem-FDE"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26"]
+
+[tool.maturin]
+module-name = "_adamem_rs"
+features = ["pyo3/extension-module"]

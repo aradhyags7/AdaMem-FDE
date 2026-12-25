@@ -1,0 +1,512 @@
+use adamem_core::controller::MemoryErrorController;
+use adamem_core::dyadic_quadrature::{DyadicSOEGenerator, SOEWeights};
+use adamem_core::graded_mesh::{generate_graded_mesh as rs_generate_graded_mesh, optimal_grading_exponent};
+use adamem_core::projection::{
+    apply_adjoint_transition as rs_apply_adjoint_transition,
+    apply_state_transition as rs_apply_state_transition,
+    compute_projection_matrix as rs_compute_projection_matrix,
+};
+use adamem_core::solvers::{
+    compute_etd_operators_into, AdaptiveSOEFDESolver, FixedSOEFDESolver, FullHistoryFDESolver,
+    IncommensurateSOEFDESolver,
+};
+use adamem_core::special::{digamma as rs_digamma, gamma as rs_gamma, mittag_leffler_slice};
+use adamem_core::systems::{
+    FractionalDuffing, FractionalLorenz, FractionalVanDerPol, MittagLefflerDecay, VectorField,
+};
+use numpy::{
+    IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
+};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+
+enum BuiltinSystem {
+    MittagLeffler(MittagLefflerDecay),
+    Duffing(FractionalDuffing),
+    VanDerPol(FractionalVanDerPol),
+    Lorenz(FractionalLorenz),
+}
+
+impl BuiltinSystem {
+    fn from_name_and_params(name: &str, params: &Bound<'_, PyDict>) -> PyResult<Self> {
+        let get_f64 = |key: &str, default: f64| -> PyResult<f64> {
+            match params.get_item(key)? {
+                Some(v) => v.extract::<f64>(),
+                None => Ok(default),
+            }
+        };
+        match name {
+            "mittag_leffler" => Ok(BuiltinSystem::MittagLeffler(MittagLefflerDecay {
+                decay_rate: get_f64("decay_rate", 1.0)?,
+            })),
+            "duffing" => Ok(BuiltinSystem::Duffing(FractionalDuffing {
+                alpha: get_f64("alpha", -1.0)?,
+                mu: get_f64("mu", 1.0)?,
+                delta: get_f64("delta", 0.2)?,
+                gamma: get_f64("gamma", 0.3)?,
+                omega: get_f64("omega", 1.0)?,
+            })),
+            "van_der_pol" => Ok(BuiltinSystem::VanDerPol(FractionalVanDerPol {
+                mu: get_f64("mu", 1.2)?,
+            })),
+            "lorenz" => Ok(BuiltinSystem::Lorenz(FractionalLorenz {
+                sigma: get_f64("sigma", 10.0)?,
+                rho: get_f64("rho", 28.0)?,
+                beta_l: get_f64("beta_l", 8.0 / 3.0)?,
+            })),
+            other => Err(PyValueError::new_err(format!("Unknown system: {other}"))),
+        }
+    }
+}
+
+impl VectorField for BuiltinSystem {
+    #[inline]
+    fn eval(&self, z: &[f64], t: f64, out: &mut [f64]) {
+        match self {
+            BuiltinSystem::MittagLeffler(s) => s.eval(z, t, out),
+            BuiltinSystem::Duffing(s) => s.eval(z, t, out),
+            BuiltinSystem::VanDerPol(s) => s.eval(z, t, out),
+            BuiltinSystem::Lorenz(s) => s.eval(z, t, out),
+        }
+    }
+}
+
+#[pyfunction]
+fn gamma(x: f64) -> f64 {
+    rs_gamma(x)
+}
+
+#[pyfunction]
+fn digamma(x: f64) -> f64 {
+    rs_digamma(x)
+}
+
+#[pyfunction]
+#[pyo3(signature = (alpha, beta=1.0, z=vec![0.0], tol=1e-14, max_terms=150))]
+fn mittag_leffler<'py>(
+    py: Python<'py>,
+    alpha: f64,
+    beta: f64,
+    z: Vec<f64>,
+    tol: f64,
+    max_terms: usize,
+) -> Bound<'py, PyArray1<f64>> {
+    let out = mittag_leffler_slice(alpha, beta, &z, tol, max_terms);
+    out.into_pyarray(py)
+}
+
+#[pyfunction]
+#[pyo3(signature = (beta, delta_t, t_horizon, tol=1e-4, num_modes=None, gl_order=4))]
+fn dyadic_generate<'py>(
+    py: Python<'py>,
+    beta: f64,
+    delta_t: f64,
+    t_horizon: f64,
+    tol: f64,
+    num_modes: Option<usize>,
+    gl_order: usize,
+) -> (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>) {
+    let gen = DyadicSOEGenerator::new(gl_order);
+    let soe = gen.generate(beta, delta_t, t_horizon, tol, num_modes);
+    (soe.lambdas.into_pyarray(py), soe.weights.into_pyarray(py))
+}
+
+#[pyfunction]
+fn evaluate_soe_kernel<'py>(
+    py: Python<'py>,
+    s: PyReadonlyArray1<'py, f64>,
+    lambdas: PyReadonlyArray1<'py, f64>,
+    weights: PyReadonlyArray1<'py, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let s_sl = s.as_slice()?;
+    let lam_sl = lambdas.as_slice()?;
+    let w_sl = weights.as_slice()?;
+    let soe = SOEWeights {
+        lambdas: lam_sl.to_vec(),
+        weights: w_sl.to_vec(),
+        beta: 0.5,
+        delta_t: 0.01,
+        t_horizon: 1.0,
+        num_modes: lam_sl.len(),
+    };
+    let res = DyadicSOEGenerator::evaluate_kernel(s_sl, &soe);
+    Ok(res.into_pyarray(py))
+}
+
+#[pyfunction]
+#[pyo3(signature = (lambdas_old, lambdas_new, regularization=1e-8))]
+fn compute_projection_matrix<'py>(
+    py: Python<'py>,
+    lambdas_old: PyReadonlyArray1<'py, f64>,
+    lambdas_new: PyReadonlyArray1<'py, f64>,
+    regularization: f64,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let old_sl = lambdas_old.as_slice()?;
+    let new_sl = lambdas_new.as_slice()?;
+    let k_old = old_sl.len();
+    let k_new = new_sl.len();
+    let r = rs_compute_projection_matrix(old_sl, new_sl, regularization);
+    let arr = PyArray2::from_vec2(
+        py,
+        &(0..k_new)
+            .map(|i| r[i * k_old..(i + 1) * k_old].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(arr)
+}
+
+#[pyfunction]
+fn apply_state_transition<'py>(
+    py: Python<'py>,
+    m_old: PyReadonlyArray2<'py, f64>,
+    r: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let shape_m = m_old.shape();
+    let shape_r = r.shape();
+    let batch = shape_m[0];
+    let k_old = shape_m[1];
+    let k_new = shape_r[0];
+    if shape_r[1] != k_old {
+        return Err(PyValueError::new_err("Incompatible shapes for state transition"));
+    }
+    let m_sl = m_old.as_slice()?;
+    let r_sl = r.as_slice()?;
+    let res = rs_apply_state_transition(m_sl, r_sl, k_old, k_new);
+    let arr = PyArray2::from_vec2(
+        py,
+        &(0..batch)
+            .map(|b| res[b * k_new..(b + 1) * k_new].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(arr)
+}
+
+#[pyfunction]
+fn apply_adjoint_transition<'py>(
+    py: Python<'py>,
+    lambda_new: PyReadonlyArray2<'py, f64>,
+    r: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let shape_l = lambda_new.shape();
+    let shape_r = r.shape();
+    let batch = shape_l[0];
+    let k_new = shape_l[1];
+    let k_old = shape_r[1];
+    if shape_r[0] != k_new {
+        return Err(PyValueError::new_err("Incompatible shapes for adjoint transition"));
+    }
+    let l_sl = lambda_new.as_slice()?;
+    let r_sl = r.as_slice()?;
+    let res = rs_apply_adjoint_transition(l_sl, r_sl, k_old, k_new);
+    let arr = PyArray2::from_vec2(
+        py,
+        &(0..batch)
+            .map(|b| res[b * k_old..(b + 1) * k_old].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(arr)
+}
+
+#[pyfunction]
+fn compute_etd_operators<'py>(
+    py: Python<'py>,
+    lambdas: PyReadonlyArray1<'py, f64>,
+    dt: f64,
+) -> PyResult<(
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+)> {
+    let lam_sl = lambdas.as_slice()?;
+    let k = lam_sl.len();
+    let mut e = vec![0.0; k];
+    let mut p1 = vec![0.0; k];
+    let mut p2 = vec![0.0; k];
+    compute_etd_operators_into(lam_sl, dt, &mut e, &mut p1, &mut p2);
+    Ok((e.into_pyarray(py), p1.into_pyarray(py), p2.into_pyarray(py)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (t_horizon, n_intervals, beta, r=None))]
+fn generate_graded_mesh<'py>(
+    py: Python<'py>,
+    t_horizon: f64,
+    n_intervals: usize,
+    beta: f64,
+    r: Option<f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let grid = rs_generate_graded_mesh(t_horizon, n_intervals, beta, r)
+        .map_err(PyValueError::new_err)?;
+    Ok(grid.into_pyarray(py))
+}
+
+#[pyfunction]
+fn get_optimal_grading_exponent(beta: f64) -> PyResult<f64> {
+    optimal_grading_exponent(beta).map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (system_name, system_params, beta, z0, t_grid, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, store_m_history=false))]
+#[allow(clippy::too_many_arguments)]
+fn solve_system_adaptive<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    z0: PyReadonlyArray1<'py, f64>,
+    t_grid: PyReadonlyArray1<'py, f64>,
+    tol: f64,
+    k_init: usize,
+    k_min: usize,
+    k_max: usize,
+    delta_k: usize,
+    prune_ratio: f64,
+    patience: usize,
+    store_m_history: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_sl = z0.as_slice()?;
+    let t_sl = t_grid.as_slice()?;
+
+    let solver = AdaptiveSOEFDESolver::new(
+        beta,
+        tol,
+        k_init,
+        k_min,
+        k_max,
+        delta_k,
+        prune_ratio,
+        patience,
+    );
+    let sol = solver.solve(&sys, z0_sl, t_sl, store_m_history);
+
+    let d = sol.d;
+    let n_pts = sol.n_steps + 1;
+    let z_arr = PyArray2::from_vec2(
+        py,
+        &(0..n_pts)
+            .map(|r| sol.z[r * d..(r + 1) * d].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+
+    let events_list = PyList::empty(py);
+    for ev in &sol.events {
+        let ev_dict = PyDict::new(py);
+        ev_dict.set_item("step_idx", ev.step_idx)?;
+        ev_dict.set_item("t", ev.t)?;
+        ev_dict.set_item("k_old", ev.k_old)?;
+        ev_dict.set_item("k_new", ev.k_new)?;
+        ev_dict.set_item("error_est", ev.error_est)?;
+        ev_dict.set_item("event_type", ev.event_type.as_str())?;
+        let r_arr = PyArray2::from_vec2(
+            py,
+            &(0..ev.k_new)
+                .map(|i| ev.r[i * ev.k_old..(i + 1) * ev.k_old].to_vec())
+                .collect::<Vec<_>>(),
+        )?;
+        ev_dict.set_item("R", r_arr)?;
+        events_list.append(ev_dict)?;
+    }
+
+    let out = PyDict::new(py);
+    let k_final = if let Some(last_k) = sol.modes_history.last() {
+        *last_k
+    } else {
+        1
+    };
+    let m_final_arr = PyArray2::from_vec2(
+        py,
+        &(0..d)
+            .map(|r| sol.m_final[r * k_final..(r + 1) * k_final].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    out.set_item("z", z_arr)?;
+    out.set_item("m_final", m_final_arr)?;
+    out.set_item("events", events_list)?;
+    out.set_item("modes_history", sol.modes_history)?;
+    out.set_item("avg_modes", sol.avg_modes)?;
+    out.set_item("max_modes", sol.max_modes)?;
+    out.set_item("num_adaptations", sol.num_adaptations)?;
+    Ok(out)
+}
+
+#[pyfunction]
+fn solve_system_fixed<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    num_modes: usize,
+    z0: PyReadonlyArray1<'py, f64>,
+    t_grid: PyReadonlyArray1<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_sl = z0.as_slice()?;
+    let t_sl = t_grid.as_slice()?;
+    let d = z0_sl.len();
+    let n_pts = t_sl.len();
+
+    let mut solver = FixedSOEFDESolver::new(beta, num_modes);
+    let z = solver.solve(&sys, z0_sl, t_sl);
+
+    let z_arr = PyArray2::from_vec2(
+        py,
+        &(0..n_pts)
+            .map(|r| z[r * d..(r + 1) * d].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(z_arr)
+}
+
+#[pyfunction]
+fn solve_system_full_history<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta: f64,
+    z0: PyReadonlyArray1<'py, f64>,
+    t_grid: PyReadonlyArray1<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_sl = z0.as_slice()?;
+    let t_sl = t_grid.as_slice()?;
+    let d = z0_sl.len();
+    let n_pts = t_sl.len();
+
+    let solver = FullHistoryFDESolver::new(beta);
+    let z = solver.solve(&sys, z0_sl, t_sl);
+
+    let z_arr = PyArray2::from_vec2(
+        py,
+        &(0..n_pts)
+            .map(|r| z[r * d..(r + 1) * d].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(z_arr)
+}
+
+#[pyfunction]
+fn solve_system_incommensurate<'py>(
+    py: Python<'py>,
+    system_name: &str,
+    system_params: &Bound<'py, PyDict>,
+    beta_vec: Vec<f64>,
+    num_modes: usize,
+    z0: PyReadonlyArray1<'py, f64>,
+    t_grid: PyReadonlyArray1<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let sys = BuiltinSystem::from_name_and_params(system_name, system_params)?;
+    let z0_sl = z0.as_slice()?;
+    let t_sl = t_grid.as_slice()?;
+    let d = z0_sl.len();
+    let n_pts = t_sl.len();
+
+    let mut solver = IncommensurateSOEFDESolver::new(beta_vec, num_modes);
+    let z = solver.solve(&sys, z0_sl, t_sl);
+
+    let z_arr = PyArray2::from_vec2(
+        py,
+        &(0..n_pts)
+            .map(|r| z[r * d..(r + 1) * d].to_vec())
+            .collect::<Vec<_>>(),
+    )?;
+    Ok(z_arr)
+}
+
+/// Pure-Rust MemoryErrorController exposed as a Python class for direct drop-in use.
+#[pyclass(name = "RustMemoryController")]
+struct PyMemoryController {
+    inner: MemoryErrorController,
+}
+
+#[pymethods]
+impl PyMemoryController {
+    #[new]
+    #[pyo3(signature = (beta, delta_t, t_horizon, tol=1e-4, k_init=12, k_min=4, k_max=48, delta_k=4, prune_ratio=0.05, patience=3, gl_order=4))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        beta: f64,
+        delta_t: f64,
+        t_horizon: f64,
+        tol: f64,
+        k_init: usize,
+        k_min: usize,
+        k_max: usize,
+        delta_k: usize,
+        prune_ratio: f64,
+        patience: usize,
+        gl_order: usize,
+    ) -> Self {
+        Self {
+            inner: MemoryErrorController::new(
+                beta,
+                delta_t,
+                t_horizon,
+                tol,
+                k_init,
+                k_min,
+                k_max,
+                delta_k,
+                prune_ratio,
+                patience,
+                gl_order,
+            ),
+        }
+    }
+
+    #[getter]
+    fn current_k(&self) -> usize {
+        self.inner.current_k
+    }
+
+    #[getter]
+    fn cooldown(&self) -> usize {
+        self.inner.cooldown
+    }
+
+    #[getter]
+    fn lambdas<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.inner.current_soe.lambdas.clone().into_pyarray(py)
+    }
+
+    #[getter]
+    fn weights<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.inner.current_soe.weights.clone().into_pyarray(py)
+    }
+
+    #[pyo3(signature = (m_state, z_curr=None))]
+    fn estimate_error(
+        &self,
+        m_state: PyReadonlyArray2<'_, f64>,
+        z_curr: Option<PyReadonlyArray1<'_, f64>>,
+    ) -> PyResult<f64> {
+        let m_sl = m_state.as_slice()?;
+        let z_sl = match z_curr {
+            Some(ref z) => Some(z.as_slice()?),
+            None => None,
+        };
+        Ok(self.inner.estimate_error(m_sl, z_sl))
+    }
+}
+
+#[pymodule]
+fn _adamem_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(gamma, m)?)?;
+    m.add_function(wrap_pyfunction!(digamma, m)?)?;
+    m.add_function(wrap_pyfunction!(mittag_leffler, m)?)?;
+    m.add_function(wrap_pyfunction!(dyadic_generate, m)?)?;
+    m.add_function(wrap_pyfunction!(evaluate_soe_kernel, m)?)?;
+    m.add_function(wrap_pyfunction!(compute_projection_matrix, m)?)?;
+    m.add_function(wrap_pyfunction!(apply_state_transition, m)?)?;
+    m.add_function(wrap_pyfunction!(apply_adjoint_transition, m)?)?;
+    m.add_function(wrap_pyfunction!(compute_etd_operators, m)?)?;
+    m.add_function(wrap_pyfunction!(generate_graded_mesh, m)?)?;
+    m.add_function(wrap_pyfunction!(get_optimal_grading_exponent, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_adaptive, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_fixed, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_full_history, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_system_incommensurate, m)?)?;
+    m.add_class::<PyMemoryController>()?;
+    Ok(())
+}
